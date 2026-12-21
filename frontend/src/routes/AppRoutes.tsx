@@ -7,7 +7,7 @@ import { AttendancePage } from '../pages/Attendance';
 import { AuditLogsPage } from '../pages/AuditLogs';
 import { DashboardPage } from '../pages/Dashboard';
 import { DepartmentsPage } from '../pages/Departments';
-import { EmployeesPage } from '../pages/Employees';
+import { EmployeeProfilePage, EmployeesPage } from '../pages/Employees';
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
 import { NotFoundPage } from '../pages/NotFound';
@@ -43,6 +43,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute requiredPermission="employee.view">
               <EmployeesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/employees/:id"
+          element={
+            <ProtectedRoute requiredPermission="employee.view">
+              <EmployeeProfilePage />
             </ProtectedRoute>
           }
         />

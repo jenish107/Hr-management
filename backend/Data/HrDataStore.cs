@@ -54,6 +54,8 @@ public class HrDataStore
     private readonly IMongoCollection<RefreshTokenRecord> _refreshTokens;
     private readonly IMongoCollection<AuditLog> _auditLogs;
     private readonly IMongoCollection<CompanySettings> _companySettings;
+    private readonly IMongoCollection<Designation> _designations;
+    private readonly IMongoCollection<EmployeeHistoryEntry> _employeeHistory;
 
     static HrDataStore()
     {
@@ -80,10 +82,13 @@ public class HrDataStore
         _refreshTokens = database.GetCollection<RefreshTokenRecord>("refresh_tokens");
         _auditLogs = database.GetCollection<AuditLog>("audit_logs");
         _companySettings = database.GetCollection<CompanySettings>("company_settings");
+        _designations = database.GetCollection<Designation>("designations");
+        _employeeHistory = database.GetCollection<EmployeeHistoryEntry>("employee_history");
 
         SeedIfEmpty(env);
         EnsureCountersSynced();
         SeedRbacAndCompanySettings();
+        SeedDesignationsIfEmpty();
         EnsureIndexes();
     }
 
@@ -296,7 +301,7 @@ public class HrDataStore
         var departments = _departments.Find(FilterDefinition<Department>.Empty)
             .ToList()
             .ToDictionary(d => d.Id, d => d.Name);
-        return MapEmployeeViewModel(employee, departments);
+        return EnrichEmployee(MapEmployeeViewModel(employee, departments));
     }
 
     public (EmployeeViewModel? Employee, string? Error) CreateEmployee(EmployeeRequest request)
@@ -304,6 +309,21 @@ public class HrDataStore
         if (_departments.CountDocuments(d => d.Id == request.DepartmentId) == 0)
         {
             return (null, "Selected department does not exist.");
+        }
+
+        if (request.DesignationId.HasValue && _designations.CountDocuments(d => d.Id == request.DesignationId.Value) == 0)
+        {
+            return (null, "Selected designation does not exist.");
+        }
+
+        if (request.ManagerId.HasValue && _employees.CountDocuments(e => e.Id == request.ManagerId.Value) == 0)
+        {
+            return (null, "Selected manager does not exist.");
+        }
+
+        if (request.TeamLeaderId.HasValue && _employees.CountDocuments(e => e.Id == request.TeamLeaderId.Value) == 0)
+        {
+            return (null, "Selected team leader does not exist.");
         }
 
         var normalizedEmail = request.Email.Trim();
@@ -323,21 +343,33 @@ public class HrDataStore
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
             Email = normalizedEmail,
+            PersonalEmail = request.PersonalEmail.Trim(),
             Phone = request.Phone.Trim(),
+            DateOfBirth = request.DateOfBirth,
+            Gender = request.Gender.Trim(),
+            ProfileImageUrl = request.ProfileImageUrl.Trim(),
+            Address = request.Address ?? new EmployeeAddress(),
+            EmergencyContacts = request.EmergencyContacts ?? [],
             JobTitle = request.JobTitle.Trim(),
             DepartmentId = request.DepartmentId,
+            DesignationId = request.DesignationId,
+            TeamName = request.TeamName.Trim(),
+            Branch = string.IsNullOrWhiteSpace(request.Branch) ? "Headquarters" : request.Branch.Trim(),
+            ManagerId = request.ManagerId,
+            TeamLeaderId = request.TeamLeaderId,
+            EmploymentType = request.EmploymentType,
             Location = string.IsNullOrWhiteSpace(request.Location) ? "Headquarters" : request.Location.Trim(),
+            Country = string.IsNullOrWhiteSpace(request.Country) ? "United States" : request.Country.Trim(),
+            PayrollCurrency = string.IsNullOrWhiteSpace(request.PayrollCurrency) ? "USD" : request.PayrollCurrency.Trim().ToUpperInvariant(),
             HireDate = request.HireDate,
+            ProbationEndDate = request.ProbationEndDate,
+            ConfirmationDate = request.ConfirmationDate,
             Salary = request.Salary,
             Status = request.Status
         };
 
         _employees.InsertOne(employee);
-
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-        return (MapEmployeeViewModel(employee, departments), null);
+        return (GetEmployeeById(employee.Id), null);
     }
 
     public (EmployeeViewModel? Employee, string? Error) UpdateEmployee(int id, EmployeeRequest request)
@@ -348,6 +380,21 @@ public class HrDataStore
         if (_departments.CountDocuments(d => d.Id == request.DepartmentId) == 0)
         {
             return (null, "Selected department does not exist.");
+        }
+
+        if (request.DesignationId.HasValue && _designations.CountDocuments(d => d.Id == request.DesignationId.Value) == 0)
+        {
+            return (null, "Selected designation does not exist.");
+        }
+
+        if (request.ManagerId.HasValue && (request.ManagerId.Value == id || _employees.CountDocuments(e => e.Id == request.ManagerId.Value) == 0))
+        {
+            return (null, "Manager must be a valid different employee.");
+        }
+
+        if (request.TeamLeaderId.HasValue && (request.TeamLeaderId.Value == id || _employees.CountDocuments(e => e.Id == request.TeamLeaderId.Value) == 0))
+        {
+            return (null, "Team Leader must be a valid different employee.");
         }
 
         var normalizedEmail = request.Email.Trim();
@@ -362,20 +409,32 @@ public class HrDataStore
         existing.FirstName = request.FirstName.Trim();
         existing.LastName = request.LastName.Trim();
         existing.Email = normalizedEmail;
+        existing.PersonalEmail = request.PersonalEmail.Trim();
         existing.Phone = request.Phone.Trim();
+        existing.DateOfBirth = request.DateOfBirth;
+        existing.Gender = request.Gender.Trim();
+        existing.ProfileImageUrl = request.ProfileImageUrl.Trim();
+        existing.Address = request.Address ?? existing.Address ?? new EmployeeAddress();
+        existing.EmergencyContacts = request.EmergencyContacts ?? existing.EmergencyContacts ?? [];
         existing.JobTitle = request.JobTitle.Trim();
         existing.DepartmentId = request.DepartmentId;
+        existing.DesignationId = request.DesignationId;
+        existing.TeamName = request.TeamName.Trim();
+        existing.Branch = string.IsNullOrWhiteSpace(request.Branch) ? existing.Branch : request.Branch.Trim();
+        existing.ManagerId = request.ManagerId;
+        existing.TeamLeaderId = request.TeamLeaderId;
+        existing.EmploymentType = request.EmploymentType;
         existing.Location = string.IsNullOrWhiteSpace(request.Location) ? "Headquarters" : request.Location.Trim();
+        existing.Country = string.IsNullOrWhiteSpace(request.Country) ? existing.Country : request.Country.Trim();
+        existing.PayrollCurrency = string.IsNullOrWhiteSpace(request.PayrollCurrency) ? existing.PayrollCurrency : request.PayrollCurrency.Trim().ToUpperInvariant();
         existing.HireDate = request.HireDate;
+        existing.ProbationEndDate = request.ProbationEndDate;
+        existing.ConfirmationDate = request.ConfirmationDate;
         existing.Salary = request.Salary;
         existing.Status = request.Status;
 
         _employees.ReplaceOne(e => e.Id == id, existing);
-
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-        return (MapEmployeeViewModel(existing, departments), null);
+        return (GetEmployeeById(id), null);
     }
 
     public bool DeleteEmployee(int id)
@@ -1276,6 +1335,8 @@ public class HrDataStore
         var maxAudit = _auditLogs.Find(FilterDefinition<AuditLog>.Empty).SortByDescending(a => a.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
         var maxRole = _roles.Find(FilterDefinition<RoleDefinition>.Empty).SortByDescending(r => r.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
         var maxPerm = _permissions.Find(FilterDefinition<PermissionDefinition>.Empty).SortByDescending(p => p.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxDesig = _designations.Find(FilterDefinition<Designation>.Empty).SortByDescending(d => d.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxEmpHist = _employeeHistory.Find(FilterDefinition<EmployeeHistoryEntry>.Empty).SortByDescending(h => h.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
 
         EnsureCounterAtLeast("departments", maxDept);
         EnsureCounterAtLeast("employees", maxEmp);
@@ -1286,6 +1347,8 @@ public class HrDataStore
         EnsureCounterAtLeast("audit_logs", maxAudit);
         EnsureCounterAtLeast("roles", maxRole);
         EnsureCounterAtLeast("permissions", maxPerm);
+        EnsureCounterAtLeast("designations", maxDesig);
+        EnsureCounterAtLeast("employee_history", maxEmpHist);
     }
 
     private void SeedRbacAndCompanySettings()
@@ -1456,6 +1519,282 @@ public class HrDataStore
             new CreateIndexModel<AuditLog>(
                 Builders<AuditLog>.IndexKeys.Ascending(a => a.Module).Ascending(a => a.Action),
                 new CreateIndexOptions { Name = "ix_audit_module_action" })));
+
+        TryCreateIndex(() => _designations.Indexes.CreateOne(
+            new CreateIndexModel<Designation>(
+                Builders<Designation>.IndexKeys.Ascending(d => d.Code),
+                new CreateIndexOptions { Unique = true, Name = "ux_designations_code" })));
+
+        TryCreateIndex(() => _employeeHistory.Indexes.CreateOne(
+            new CreateIndexModel<EmployeeHistoryEntry>(
+                Builders<EmployeeHistoryEntry>.IndexKeys.Ascending(h => h.EmployeeId).Descending(h => h.TimestampUtc),
+                new CreateIndexOptions { Name = "ix_emp_history_emp_ts" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.ManagerId),
+                new CreateIndexOptions { Name = "ix_employees_manager" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.TeamLeaderId),
+                new CreateIndexOptions { Name = "ix_employees_tl" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.DesignationId),
+                new CreateIndexOptions { Name = "ix_employees_designation" })));
+    }
+
+    private void SeedDesignationsIfEmpty()
+    {
+        if (_designations.CountDocuments(FilterDefinition<Designation>.Empty) > 0) return;
+
+        var depts = _departments.Find(FilterDefinition<Department>.Empty).ToList();
+        int? DeptIdByCode(string code) => depts.FirstOrDefault(d => d.Code.Equals(code, StringComparison.OrdinalIgnoreCase))?.Id;
+
+        var seed = new[]
+        {
+            new Designation { Id = GetNextSequence("designations"), Title = "VP of Engineering", Code = "VP-ENG", DepartmentId = DeptIdByCode("ENG"), Level = 10, Description = "Executive engineering leadership." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Senior Full-Stack Engineer", Code = "SR-SWE", DepartmentId = DeptIdByCode("ENG"), Level = 6, Description = "Senior software development and architecture." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Software Engineer", Code = "SWE", DepartmentId = DeptIdByCode("ENG"), Level = 4, Description = "Full-stack product engineering." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Head of People Operations", Code = "HEAD-HR", DepartmentId = DeptIdByCode("HR"), Level = 9, Description = "HR strategy, talent, and compliance." },
+            new Designation { Id = GetNextSequence("designations"), Title = "HR Specialist", Code = "HR-SPEC", DepartmentId = DeptIdByCode("HR"), Level = 4, Description = "Recruiting, onboarding, and employee relations." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Lead Product Designer", Code = "LEAD-DES", DepartmentId = DeptIdByCode("PRD"), Level = 7, Description = "Product design and UX leadership." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Finance Controller", Code = "FIN-CTRL", DepartmentId = DeptIdByCode("FIN"), Level = 8, Description = "Financial reporting, payroll, and governance." },
+            new Designation { Id = GetNextSequence("designations"), Title = "Account Executive", Code = "AE-SLS", DepartmentId = DeptIdByCode("SLS"), Level = 5, Description = "Enterprise sales and partnerships." }
+        };
+
+        _designations.InsertMany(seed);
+    }
+
+    public List<DesignationViewModel> GetDesignations(int? departmentId = null)
+    {
+        var filter = departmentId.HasValue
+            ? Builders<Designation>.Filter.Eq(d => d.DepartmentId, departmentId.Value)
+            : FilterDefinition<Designation>.Empty;
+
+        var departments = _departments.Find(FilterDefinition<Department>.Empty).ToList().ToDictionary(d => d.Id, d => d.Name);
+        var employees = _employees.Find(FilterDefinition<Employee>.Empty).ToList();
+
+        return _designations.Find(filter)
+            .SortByDescending(d => d.Level)
+            .ThenBy(d => d.Title)
+            .ToList()
+            .Select(d => new DesignationViewModel
+            {
+                Id = d.Id,
+                Title = d.Title,
+                Code = d.Code,
+                DepartmentId = d.DepartmentId,
+                DepartmentName = d.DepartmentId.HasValue && departments.TryGetValue(d.DepartmentId.Value, out var dn) ? dn : null,
+                Level = d.Level,
+                Description = d.Description,
+                IsActive = d.IsActive,
+                EmployeeCount = employees.Count(e => e.DesignationId == d.Id)
+            })
+            .ToList();
+    }
+
+    public DesignationViewModel? GetDesignationById(int id)
+    {
+        var d = _designations.Find(x => x.Id == id).FirstOrDefault();
+        if (d is null) return null;
+
+        string? deptName = d.DepartmentId.HasValue
+            ? _departments.Find(x => x.Id == d.DepartmentId.Value).FirstOrDefault()?.Name
+            : null;
+        return new DesignationViewModel
+        {
+            Id = d.Id,
+            Title = d.Title,
+            Code = d.Code,
+            DepartmentId = d.DepartmentId,
+            DepartmentName = deptName,
+            Level = d.Level,
+            Description = d.Description,
+            IsActive = d.IsActive,
+            EmployeeCount = (int)_employees.CountDocuments(e => e.DesignationId == d.Id)
+        };
+    }
+
+    public (DesignationViewModel? Designation, string? Error) CreateDesignation(DesignationRequest request)
+    {
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (_designations.CountDocuments(d => d.Code == code) > 0)
+        {
+            return (null, $"Designation code '{code}' already exists.");
+        }
+        if (request.DepartmentId.HasValue && _departments.CountDocuments(d => d.Id == request.DepartmentId.Value) == 0)
+        {
+            return (null, "Selected department does not exist.");
+        }
+
+        var desig = new Designation
+        {
+            Id = GetNextSequence("designations"),
+            Title = request.Title.Trim(),
+            Code = code,
+            DepartmentId = request.DepartmentId,
+            Level = request.Level,
+            Description = request.Description.Trim(),
+            IsActive = request.IsActive
+        };
+        _designations.InsertOne(desig);
+        return (GetDesignationById(desig.Id), null);
+    }
+
+    public (DesignationViewModel? Designation, string? Error) UpdateDesignation(int id, DesignationRequest request)
+    {
+        var existing = _designations.Find(d => d.Id == id).FirstOrDefault();
+        if (existing is null) return (null, null);
+
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (_designations.CountDocuments(d => d.Id != id && d.Code == code) > 0)
+        {
+            return (null, $"Designation code '{code}' is already in use.");
+        }
+        if (request.DepartmentId.HasValue && _departments.CountDocuments(d => d.Id == request.DepartmentId.Value) == 0)
+        {
+            return (null, "Selected department does not exist.");
+        }
+
+        existing.Title = request.Title.Trim();
+        existing.Code = code;
+        existing.DepartmentId = request.DepartmentId;
+        existing.Level = request.Level;
+        existing.Description = request.Description.Trim();
+        existing.IsActive = request.IsActive;
+        _designations.ReplaceOne(d => d.Id == id, existing);
+        return (GetDesignationById(id), null);
+    }
+
+    public (bool Deleted, string? Error) DeleteDesignation(int id)
+    {
+        if (_employees.CountDocuments(e => e.DesignationId == id) > 0)
+        {
+            return (false, "Cannot delete a designation still assigned to employees.");
+        }
+        var result = _designations.DeleteOne(d => d.Id == id);
+        return (result.DeletedCount > 0, null);
+    }
+
+    public void RecordEmployeeHistory(
+        int employeeId,
+        string eventType,
+        string summary,
+        int? actorUserId,
+        string actorEmail,
+        object? before = null,
+        object? after = null)
+    {
+        _employeeHistory.InsertOne(new EmployeeHistoryEntry
+        {
+            Id = GetNextSequence("employee_history"),
+            EmployeeId = employeeId,
+            EventType = eventType,
+            Summary = summary,
+            BeforeJson = before is null ? null : JsonSerializer.Serialize(before),
+            AfterJson = after is null ? null : JsonSerializer.Serialize(after),
+            ActorUserId = actorUserId,
+            ActorEmail = string.IsNullOrWhiteSpace(actorEmail) ? "system" : actorEmail,
+            TimestampUtc = DateTime.UtcNow
+        });
+    }
+
+    public List<EmployeeHistoryEntry> GetEmployeeHistory(int employeeId)
+    {
+        return _employeeHistory.Find(h => h.EmployeeId == employeeId)
+            .SortByDescending(h => h.TimestampUtc)
+            .ThenByDescending(h => h.Id)
+            .ToList();
+    }
+
+    public (EmployeeViewModel? Employee, string? Error) TransitionEmployeeLifecycle(
+        int id,
+        EmployeeLifecycleRequest request,
+        int? actorUserId,
+        string actorEmail)
+    {
+        var existing = _employees.Find(e => e.Id == id).FirstOrDefault();
+        if (existing is null) return (null, null);
+
+        var effDate = request.EffectiveDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var before = new
+        {
+            Status = existing.Status.ToString(),
+            existing.ConfirmationDate,
+            existing.ResignationDate,
+            existing.TerminationDate,
+            existing.ExitReason
+        };
+
+        string summary;
+        switch (request.Action)
+        {
+            case LifecycleAction.Confirm:
+                existing.Status = EmployeeStatus.Active;
+                existing.ConfirmationDate = effDate;
+                summary = $"Employee confirmed effective {effDate:yyyy-MM-dd}.";
+                break;
+            case LifecycleAction.Resign:
+                existing.Status = EmployeeStatus.Resigned;
+                existing.ResignationDate = effDate;
+                existing.ExitReason = request.Reason?.Trim();
+                summary = $"Employee marked as Resigned effective {effDate:yyyy-MM-dd}.";
+                break;
+            case LifecycleAction.Terminate:
+                existing.Status = EmployeeStatus.Terminated;
+                existing.TerminationDate = effDate;
+                existing.ExitReason = request.Reason?.Trim();
+                summary = $"Employee terminated effective {effDate:yyyy-MM-dd}.";
+                break;
+            case LifecycleAction.Activate:
+                existing.Status = EmployeeStatus.Active;
+                summary = $"Employee reactivated effective {effDate:yyyy-MM-dd}.";
+                break;
+            case LifecycleAction.Deactivate:
+                existing.Status = EmployeeStatus.Inactive;
+                existing.ExitReason = request.Reason?.Trim();
+                summary = $"Employee deactivated effective {effDate:yyyy-MM-dd}.";
+                break;
+            default:
+                return (null, "Unsupported lifecycle action.");
+        }
+
+        _employees.ReplaceOne(e => e.Id == id, existing);
+
+        var after = new
+        {
+            Status = existing.Status.ToString(),
+            existing.ConfirmationDate,
+            existing.ResignationDate,
+            existing.TerminationDate,
+            existing.ExitReason
+        };
+        RecordEmployeeHistory(id, $"lifecycle.{request.Action.ToString().ToLowerInvariant()}", summary, actorUserId, actorEmail, before, after);
+
+        return (GetEmployeeById(id), null);
+    }
+
+    public EmployeeViewModel? EnrichEmployee(EmployeeViewModel vm)
+    {
+        if (vm.DesignationId.HasValue)
+        {
+            vm.DesignationTitle = _designations.Find(d => d.Id == vm.DesignationId.Value).FirstOrDefault()?.Title;
+        }
+        if (vm.ManagerId.HasValue)
+        {
+            var mgr = _employees.Find(e => e.Id == vm.ManagerId.Value).FirstOrDefault();
+            vm.ManagerName = mgr is null ? null : $"{mgr.FirstName} {mgr.LastName}".Trim();
+        }
+        if (vm.TeamLeaderId.HasValue)
+        {
+            var tl = _employees.Find(e => e.Id == vm.TeamLeaderId.Value).FirstOrDefault();
+            vm.TeamLeaderName = tl is null ? null : $"{tl.FirstName} {tl.LastName}".Trim();
+        }
+        vm.DirectReportsCount = (int)_employees.CountDocuments(e => e.ManagerId == vm.Id || e.TeamLeaderId == vm.Id);
+        return vm;
     }
 
     private static void TryCreateIndex(Action createAction)
@@ -1479,12 +1818,31 @@ public class HrDataStore
             FirstName = e.FirstName,
             LastName = e.LastName,
             Email = e.Email,
+            PersonalEmail = e.PersonalEmail,
             Phone = e.Phone,
+            DateOfBirth = e.DateOfBirth,
+            Gender = e.Gender,
+            ProfileImageUrl = e.ProfileImageUrl,
+            Address = e.Address ?? new EmployeeAddress(),
+            EmergencyContacts = e.EmergencyContacts ?? [],
             JobTitle = e.JobTitle,
             DepartmentId = e.DepartmentId,
             DepartmentName = departments.TryGetValue(e.DepartmentId, out var name) ? name : "Unassigned",
+            DesignationId = e.DesignationId,
+            TeamName = e.TeamName,
+            Branch = string.IsNullOrWhiteSpace(e.Branch) ? e.Location : e.Branch,
+            ManagerId = e.ManagerId,
+            TeamLeaderId = e.TeamLeaderId,
+            EmploymentType = e.EmploymentType,
             Location = e.Location,
+            Country = string.IsNullOrWhiteSpace(e.Country) ? "United States" : e.Country,
+            PayrollCurrency = string.IsNullOrWhiteSpace(e.PayrollCurrency) ? "USD" : e.PayrollCurrency,
             HireDate = e.HireDate,
+            ProbationEndDate = e.ProbationEndDate,
+            ConfirmationDate = e.ConfirmationDate,
+            ResignationDate = e.ResignationDate,
+            TerminationDate = e.TerminationDate,
+            ExitReason = e.ExitReason,
             Salary = e.Salary,
             Status = e.Status
         };

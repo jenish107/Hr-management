@@ -6,6 +6,8 @@ export const EMPLOYEE_STATUS_OPTIONS: EmployeeStatus[] = [
   'Active',
   'Probation',
   'OnLeave',
+  'Resigned',
+  'Terminated',
   'Inactive',
 ];
 

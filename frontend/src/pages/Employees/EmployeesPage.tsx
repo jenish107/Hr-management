@@ -1,13 +1,16 @@
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Briefcase, ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { DesignationModal } from '../../features/employees/components/DesignationModal';
 import { EmployeeModal } from '../../features/employees/components/EmployeeModal';
 import { useAuth } from '../../hooks/useAuth';
 import { useHrApp } from '../../hooks/useHrApp';
 import { useModal } from '../../hooks/useModal';
-import type { Employee, EmployeeStatus } from '../../types/employee.types';
+import { employeeService } from '../../services/employeeService';
+import type { Designation, Employee, EmployeeStatus } from '../../types/employee.types';
 import { EMPLOYEE_STATUS_OPTIONS } from '../../utils/constants';
 import { formatCurrency } from '../../utils/formatDate';
 
@@ -22,25 +25,46 @@ function buildPageNumbers(current: number, total: number): (number | 'ellipsis')
   if (total <= 7) {
     return Array.from({ length: total }, (_, idx) => idx + 1);
   }
-
   const pages: (number | 'ellipsis')[] = [1];
   const start = Math.max(2, current - 1);
   const end = Math.min(total - 1, current + 1);
-
   if (start > 2) pages.push('ellipsis');
   for (let p = start; p <= end; p++) pages.push(p);
   if (end < total - 1) pages.push('ellipsis');
   pages.push(total);
-
   return pages;
 }
 
 export function EmployeesPage() {
-  const { user } = useAuth();
-  const isHr = user?.role === 'HR';
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('employee.create');
+  const canEdit = hasPermission('employee.update');
+  const canArchive = hasPermission('employee.archive');
+  const canViewDepts = hasPermission('department.view');
+  const canManageDepts = hasPermission('department.manage');
+  const canViewSalary = hasPermission('employee.salary.view');
+
   const { employees, departments, dashboard, attendance, leaves } = useHrApp();
   const modal = useModal();
+  const desigModal = useModal();
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [designations, setDesignations] = useState<Designation[]>([]);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    employeeService
+      .getDesignations()
+      .then((list) => {
+        if (active) setDesignations(list);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const pageNumbers = useMemo(
     () => buildPageNumbers(employees.page, employees.totalPages),
@@ -61,20 +85,35 @@ export function EmployeesPage() {
     modal.open();
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await employeeService.exportCsv({
+        search: employees.search,
+        departmentId: employees.departmentFilter,
+        status: employees.statusFilter,
+      });
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to export CSV.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleDelete = async (emp: Employee) => {
-    if (!window.confirm(`Remove ${emp.fullName} (${emp.employeeCode}) from the directory?`)) {
+    if (!window.confirm(`Archive ${emp.fullName} (${emp.employeeCode})? Historical records will be preserved.`)) {
       return;
     }
     try {
       await employees.deleteEmployee(emp.id);
       await Promise.all([
         dashboard.refresh(),
-        departments.loadDepartments(),
+        canViewDepts ? departments.loadDepartments() : Promise.resolve(),
         attendance.loadAttendance(),
         leaves.loadLeaves(),
       ]);
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Unable to delete employee.');
+      window.alert(err instanceof Error ? err.message : 'Unable to archive employee.');
     }
   };
 
@@ -92,7 +131,7 @@ export function EmployeesPage() {
             />
           </div>
 
-          {isHr && (
+          {canViewDepts && (
             <Select
               className="filter-select"
               value={employees.departmentFilter}
@@ -124,12 +163,24 @@ export function EmployeesPage() {
           />
         </div>
 
-        {isHr && (
-          <Button onClick={openCreateModal}>
-            <Plus size={16} />
-            <span>Add Employee</span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Button variant="secondary" disabled={exporting} onClick={() => void handleExport()}>
+            <Download size={15} />
+            <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
           </Button>
-        )}
+          {canManageDepts && (
+            <Button variant="secondary" onClick={desigModal.open}>
+              <Briefcase size={15} />
+              <span>Designations</span>
+            </Button>
+          )}
+          {canCreate && (
+            <Button onClick={openCreateModal}>
+              <Plus size={16} />
+              <span>Add Employee</span>
+            </Button>
+          )}
+        </div>
       </div>
 
       {employees.error && <div className="state-box state-box--error">{employees.error}</div>}
@@ -156,11 +207,11 @@ export function EmployeesPage() {
                   <tr>
                     <th>Code</th>
                     <th>Employee</th>
-                    <th>Role &amp; Location</th>
-                    {isHr && <th>Department</th>}
-                    <th>Salary</th>
+                    <th>Role &amp; Branch</th>
+                    {canViewDepts && <th>Department</th>}
+                    {canViewSalary && <th>Salary</th>}
                     <th>Status</th>
-                    {isHr && <th className="text-right">Actions</th>}
+                    {(canEdit || canArchive) && <th className="text-right">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -168,35 +219,45 @@ export function EmployeesPage() {
                     <tr key={emp.id}>
                       <td><code>{emp.employeeCode}</code></td>
                       <td>
-                        <div className="row-title">{emp.fullName}</div>
+                        <Link
+                          to={`/employees/${emp.id}`}
+                          className="row-title"
+                          style={{ color: 'var(--text)', textDecoration: 'none' }}
+                        >
+                          {emp.fullName}
+                        </Link>
                         <div className="muted-text">{emp.email}</div>
                       </td>
                       <td>
-                        <div>{emp.jobTitle}</div>
-                        <div className="muted-text">{emp.location}</div>
+                        <div>{emp.designationTitle ?? emp.jobTitle}</div>
+                        <div className="muted-text">{emp.branch ?? emp.location}</div>
                       </td>
-                      {isHr && <td>{emp.departmentName}</td>}
-                      <td>{formatCurrency(emp.salary)}</td>
+                      {canViewDepts && <td>{emp.departmentName}</td>}
+                      {canViewSalary && <td>{formatCurrency(emp.salary)}</td>}
                       <td><StatusBadge status={emp.status} /></td>
-                      {isHr && (
+                      {(canEdit || canArchive) && (
                         <td className="text-right">
                           <div className="row-actions">
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              title="Edit employee"
-                              onClick={() => openEditModal(emp)}
-                            >
-                              <Pencil size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-btn icon-btn--danger"
-                              title="Delete employee"
-                              onClick={() => void handleDelete(emp)}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            {canEdit && (
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                title="Edit employee"
+                                onClick={() => openEditModal(emp)}
+                              >
+                                <Pencil size={15} />
+                              </button>
+                            )}
+                            {canArchive && (
+                              <button
+                                type="button"
+                                className="icon-btn icon-btn--danger"
+                                title="Archive employee"
+                                onClick={() => void handleDelete(emp)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -262,10 +323,12 @@ export function EmployeesPage() {
         )}
       </div>
 
-      {isHr && modal.isOpen && (
+      {(canCreate || canEdit) && modal.isOpen && (
         <EmployeeModal
           employee={editingEmployee}
           departments={departments.departments}
+          designations={designations}
+          managers={employees.employees}
           isClosing={modal.isClosing}
           onClose={modal.close}
           onSave={async (form) => {
@@ -274,7 +337,23 @@ export function EmployeesPage() {
             } else {
               await employees.createEmployee(form);
             }
-            await Promise.all([dashboard.refresh(), departments.loadDepartments()]);
+            await Promise.all([
+              dashboard.refresh(),
+              canViewDepts ? departments.loadDepartments() : Promise.resolve(),
+            ]);
+          }}
+        />
+      )}
+
+      {canManageDepts && desigModal.isOpen && (
+        <DesignationModal
+          departments={departments.departments}
+          designations={designations}
+          isClosing={desigModal.isClosing}
+          onClose={desigModal.close}
+          onCreate={async (payload) => {
+            const created = await employeeService.createDesignation(payload);
+            setDesignations((prev) => [...prev, created]);
           }}
         />
       )}
