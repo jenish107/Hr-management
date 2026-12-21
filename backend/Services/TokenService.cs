@@ -64,14 +64,17 @@ public class TokenPayload
 public class TokenService(IOptions<AuthSettings> options)
 {
     private readonly AuthSettings _settings = options.Value;
-    private static readonly string HeaderPart = Base64UrlEncode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new JwtHeader())));
+    private static readonly string HeaderPart = Base64UrlEncode(
+        Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new JwtHeader()))
+    );
 
     public (string AccessToken, DateTime ExpiresAtUtc) CreateAccessToken(AppUser user)
     {
         var now = DateTimeOffset.UtcNow;
-        var minutes = _settings.AccessTokenExpirationMinutes > 0
-            ? _settings.AccessTokenExpirationMinutes
-            : Math.Max(15, _settings.TokenExpirationHours * 60);
+        var minutes =
+            _settings.AccessTokenExpirationMinutes > 0
+                ? _settings.AccessTokenExpirationMinutes
+                : Math.Max(15, _settings.TokenExpirationHours * 60);
         var expiresAt = now.AddMinutes(minutes);
 
         var payload = new TokenPayload
@@ -83,10 +86,14 @@ public class TokenService(IOptions<AuthSettings> options)
             EmployeeId = user.EmployeeId,
             DepartmentId = user.DepartmentId,
             Jti = Guid.NewGuid().ToString("N"),
-            Issuer = string.IsNullOrWhiteSpace(_settings.Issuer) ? "PeoplePulseHR" : _settings.Issuer,
-            Audience = string.IsNullOrWhiteSpace(_settings.Audience) ? "PeoplePulseHR.Client" : _settings.Audience,
+            Issuer = string.IsNullOrWhiteSpace(_settings.Issuer)
+                ? "PeoplePulseHR"
+                : _settings.Issuer,
+            Audience = string.IsNullOrWhiteSpace(_settings.Audience)
+                ? "PeoplePulseHR.Client"
+                : _settings.Audience,
             IssuedAtUnix = now.ToUnixTimeSeconds(),
-            ExpUtcUnix = expiresAt.ToUnixTimeSeconds()
+            ExpUtcUnix = expiresAt.ToUnixTimeSeconds(),
         };
 
         var payloadBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload));
@@ -101,7 +108,8 @@ public class TokenService(IOptions<AuthSettings> options)
         var rawBytes = RandomNumberGenerator.GetBytes(64);
         var rawToken = Base64UrlEncode(rawBytes);
         var tokenHash = HashRefreshToken(rawToken);
-        var days = _settings.RefreshTokenExpirationDays > 0 ? _settings.RefreshTokenExpirationDays : 14;
+        var days =
+            _settings.RefreshTokenExpirationDays > 0 ? _settings.RefreshTokenExpirationDays : 14;
         var expiresAtUtc = DateTime.UtcNow.AddDays(days);
         return (rawToken, tokenHash, expiresAtUtc);
     }
@@ -115,7 +123,8 @@ public class TokenService(IOptions<AuthSettings> options)
     public TokenPayload? ValidateToken(string token)
     {
         var parts = token.Split('.');
-        if (parts.Length != 3) return null;
+        if (parts.Length != 3)
+            return null;
 
         try
         {
@@ -138,7 +147,8 @@ public class TokenService(IOptions<AuthSettings> options)
 
             var json = Encoding.UTF8.GetString(Base64UrlDecode(parts[1]));
             var payload = JsonSerializer.Deserialize<TokenPayload>(json);
-            if (payload is null || payload.UserId <= 0) return null;
+            if (payload is null || payload.UserId <= 0)
+                return null;
 
             var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (payload.ExpUtcUnix < nowUnix)
@@ -146,13 +156,23 @@ public class TokenService(IOptions<AuthSettings> options)
                 return null;
             }
 
-            var expectedIssuer = string.IsNullOrWhiteSpace(_settings.Issuer) ? "PeoplePulseHR" : _settings.Issuer;
-            var expectedAudience = string.IsNullOrWhiteSpace(_settings.Audience) ? "PeoplePulseHR.Client" : _settings.Audience;
-            if (!string.IsNullOrWhiteSpace(payload.Issuer) && !string.Equals(payload.Issuer, expectedIssuer, StringComparison.Ordinal))
+            var expectedIssuer = string.IsNullOrWhiteSpace(_settings.Issuer)
+                ? "PeoplePulseHR"
+                : _settings.Issuer;
+            var expectedAudience = string.IsNullOrWhiteSpace(_settings.Audience)
+                ? "PeoplePulseHR.Client"
+                : _settings.Audience;
+            if (
+                !string.IsNullOrWhiteSpace(payload.Issuer)
+                && !string.Equals(payload.Issuer, expectedIssuer, StringComparison.Ordinal)
+            )
             {
                 return null;
             }
-            if (!string.IsNullOrWhiteSpace(payload.Audience) && !string.Equals(payload.Audience, expectedAudience, StringComparison.Ordinal))
+            if (
+                !string.IsNullOrWhiteSpace(payload.Audience)
+                && !string.Equals(payload.Audience, expectedAudience, StringComparison.Ordinal)
+            )
             {
                 return null;
             }
@@ -169,7 +189,9 @@ public class TokenService(IOptions<AuthSettings> options)
     {
         if (string.IsNullOrWhiteSpace(_settings.SigningKey) || _settings.SigningKey.Length < 32)
         {
-            throw new InvalidOperationException("Auth:SigningKey must be configured and at least 32 characters long.");
+            throw new InvalidOperationException(
+                "Auth:SigningKey must be configured and at least 32 characters long."
+            );
         }
 
         var keyBytes = Encoding.UTF8.GetBytes(_settings.SigningKey);
@@ -186,8 +208,12 @@ public class TokenService(IOptions<AuthSettings> options)
         var padded = input.Replace('-', '+').Replace('_', '/');
         switch (padded.Length % 4)
         {
-            case 2: padded += "=="; break;
-            case 3: padded += "="; break;
+            case 2:
+                padded += "==";
+                break;
+            case 3:
+                padded += "=";
+                break;
         }
         return Convert.FromBase64String(padded);
     }
@@ -198,8 +224,8 @@ public class BearerTokenAuthenticationHandler(
     ILoggerFactory logger,
     UrlEncoder encoder,
     TokenService tokenService,
-    HrDataStore store)
-    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    HrDataStore store
+) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "HrBearer";
 
@@ -227,7 +253,9 @@ public class BearerTokenAuthenticationHandler(
         var user = store.FindUserById(payload.UserId);
         if (user is null || !user.IsActive)
         {
-            return Task.FromResult(AuthenticateResult.Fail("Account is inactive or no longer exists."));
+            return Task.FromResult(
+                AuthenticateResult.Fail("Account is inactive or no longer exists.")
+            );
         }
 
         var claims = new List<Claim>
@@ -236,7 +264,7 @@ public class BearerTokenAuthenticationHandler(
             new(ClaimTypes.Name, user.FullName),
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Role, user.Role.ToString()),
-            new("jti", payload.Jti)
+            new("jti", payload.Jti),
         };
 
         if (user.EmployeeId.HasValue)
