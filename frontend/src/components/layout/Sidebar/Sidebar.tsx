@@ -8,11 +8,12 @@ interface SidebarProps {
 }
 
 export function Sidebar({ pendingLeavesCount }: SidebarProps) {
-  const { user } = useAuth();
-  const isHr = user?.role === 'HR';
-  const visibleNavItems = SIDEBAR_NAV_ITEMS.filter(
-    (item) => isHr || item.path !== '/departments',
-  );
+  const { user, hasPermission } = useAuth();
+  const visibleNavItems = SIDEBAR_NAV_ITEMS.filter((item) => {
+    if (item.requiredPermission && !hasPermission(item.requiredPermission)) return false;
+    if (item.anyOfPermissions && !item.anyOfPermissions.some((p) => hasPermission(p))) return false;
+    return true;
+  });
 
   return (
     <aside className="sidebar">
@@ -45,7 +46,7 @@ export function Sidebar({ pendingLeavesCount }: SidebarProps) {
       <div className="sidebar-footer">
         {user && (
           <div className="stack-pill">
-            {user.fullName} ({user.role})
+            {user.fullName} ({user.roleDisplayName ?? user.role})
           </div>
         )}
         <div className="api-hint">{user?.email ?? `API: ${appConfig.apiHint}`}</div>

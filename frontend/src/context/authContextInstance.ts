@@ -5,9 +5,9 @@ export interface AuthContextValue {
   user: AuthUser | null;
   isAuthenticated: boolean;
   isInitializing: boolean;
+  hasPermission: (permission: string) => boolean;
   loginSuccess: (session: AuthSessionResponse) => void;
   logout: () => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
-

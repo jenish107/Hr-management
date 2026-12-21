@@ -2,6 +2,7 @@ import { env } from '../config/env';
 import type { ApiErrorPayload } from '../types/api.types';
 
 export const AUTH_TOKEN_KEY = 'peoplepulse-auth-token';
+export const REFRESH_TOKEN_KEY = 'peoplepulse-refresh-token';
 
 export class ApiError extends Error {
   status: number;
@@ -27,7 +28,57 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export function getStoredRefreshToken(): string | null {
+  return window.localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+export function setStoredRefreshToken(token: string | null): void {
+  if (token) {
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, token);
+  } else {
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+  }
+}
+
+export function clearAuthTokens(): void {
+  setStoredToken(null);
+  setStoredRefreshToken(null);
+}
+
+let refreshPromise: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const refreshToken = getStoredRefreshToken();
+  if (!refreshToken) return null;
+
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${env.apiBaseUrl}/api/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (!res.ok) {
+          clearAuthTokens();
+          return null;
+        }
+        const data = (await res.json()) as { token: string; refreshToken: string };
+        setStoredToken(data.token);
+        setStoredRefreshToken(data.refreshToken);
+        return data.token;
+      } catch {
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+
+  return refreshPromise;
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const token = getStoredToken();
   const response = await fetch(`${env.apiBaseUrl}${path}`, {
     headers: {
@@ -37,6 +88,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
     ...init,
   });
+
+  if (
+    response.status === 401 &&
+    !retried &&
+    !path.startsWith('/api/auth/login') &&
+    !path.startsWith('/api/auth/signup') &&
+    !path.startsWith('/api/auth/verify-otp') &&
+    !path.startsWith('/api/auth/refresh')
+  ) {
+    const newToken = await tryRefreshAccessToken();
+    if (newToken) {
+      return request<T>(path, init, true);
+    }
+  }
 
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;

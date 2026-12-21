@@ -8,11 +8,11 @@ import { useAuth } from '../hooks/useAuth';
 import { HrDataContext } from './hrDataContextInstance';
 
 export function HrDataProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const isHr = user?.role === 'HR';
+  const { hasPermission } = useAuth();
+  const canViewDepartments = hasPermission('department.view');
 
   const dashboard = useDashboard();
-  const departments = useDepartments(isHr);
+  const departments = useDepartments(canViewDepartments);
   const employees = useEmployees();
   const attendance = useAttendance();
   const leaves = useLeaves();
@@ -26,12 +26,12 @@ export function HrDataProvider({ children }: { children: ReactNode }) {
   const refreshAll = useCallback(() => {
     void Promise.all([
       refreshDashboard(),
-      isHr ? loadDepartments() : Promise.resolve(),
+      canViewDepartments ? loadDepartments() : Promise.resolve(),
       loadEmployees(),
       loadAttendance(),
       loadLeaves(),
     ]);
-  }, [isHr, refreshDashboard, loadDepartments, loadEmployees, loadAttendance, loadLeaves]);
+  }, [canViewDepartments, refreshDashboard, loadDepartments, loadEmployees, loadAttendance, loadLeaves]);
 
   const pendingLeavesCount =
     dashboard.summary?.pendingLeaveRequests ??

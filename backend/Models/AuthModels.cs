@@ -1,12 +1,17 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace HrManagement.Backend.Models;
 
 public enum UserRole
 {
-    Employee,
-    HR
+    Employee = 0,
+    TeamLeader = 1,
+    Manager = 2,
+    HR = 3,
+    SuperAdmin = 4
 }
 
 [BsonIgnoreExtraElements]
@@ -28,7 +33,21 @@ public class AppUser
 
     public bool IsVerified { get; set; }
 
+    public bool IsActive { get; set; } = true;
+
+    public int? EmployeeId { get; set; }
+
+    public int? DepartmentId { get; set; }
+
+    public int FailedLoginAttempts { get; set; }
+
+    public DateTime? LockoutUntilUtc { get; set; }
+
+    public DateTime? LastLoginAtUtc { get; set; }
+
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+
+    public DateTime? UpdatedAtUtc { get; set; }
 }
 
 [BsonIgnoreExtraElements]
@@ -41,6 +60,8 @@ public class OtpRecord
 
     public UserRole Role { get; set; }
 
+    public int AttemptCount { get; set; }
+
     public DateTime ExpiresAtUtc { get; set; }
 }
 
@@ -52,10 +73,13 @@ public class SignupRequest
     [Required, EmailAddress, StringLength(120)]
     public string Email { get; set; } = string.Empty;
 
-    [Required, MinLength(6), StringLength(100)]
+    [Required, MinLength(8), StringLength(100)]
     public string Password { get; set; } = string.Empty;
 
-    public UserRole Role { get; set; } = UserRole.Employee;
+    // Captures any unexpected fields (e.g., client-supplied role/roleId/permissions)
+    // so the controller can explicitly reject privilege-escalation attempts.
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalProperties { get; set; }
 }
 
 public class LoginRequest
@@ -66,7 +90,8 @@ public class LoginRequest
     [Required]
     public string Password { get; set; } = string.Empty;
 
-    public UserRole Role { get; set; } = UserRole.Employee;
+    // Optional for backward compatibility; validated against the user's actual stored role if provided.
+    public UserRole? Role { get; set; }
 }
 
 public class VerifyOtpRequest
@@ -77,7 +102,7 @@ public class VerifyOtpRequest
     [Required, StringLength(6, MinimumLength = 6)]
     public string Otp { get; set; } = string.Empty;
 
-    public UserRole Role { get; set; } = UserRole.Employee;
+    public UserRole? Role { get; set; }
 }
 
 public class ResendOtpRequest
@@ -85,7 +110,19 @@ public class ResendOtpRequest
     [Required, EmailAddress]
     public string Email { get; set; } = string.Empty;
 
-    public UserRole Role { get; set; } = UserRole.Employee;
+    public UserRole? Role { get; set; }
+}
+
+public class RefreshTokenRequest
+{
+    [Required]
+    public string RefreshToken { get; set; } = string.Empty;
+}
+
+public class LogoutRequest
+{
+    public string? RefreshToken { get; set; }
+    public bool RevokeAllSessions { get; set; }
 }
 
 public class UserProfileViewModel
@@ -94,6 +131,11 @@ public class UserProfileViewModel
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public UserRole Role { get; set; }
+    public string RoleDisplayName { get; set; } = string.Empty;
+    public int? EmployeeId { get; set; }
+    public int? DepartmentId { get; set; }
+    public bool IsActive { get; set; } = true;
+    public List<string> Permissions { get; set; } = [];
 }
 
 public class OtpChallengeResponse
@@ -107,6 +149,8 @@ public class OtpChallengeResponse
 public class AuthSessionResponse
 {
     public string Token { get; set; } = string.Empty;
+    public string RefreshToken { get; set; } = string.Empty;
+    public DateTime AccessTokenExpiresAtUtc { get; set; }
+    public DateTime RefreshTokenExpiresAtUtc { get; set; }
     public UserProfileViewModel User { get; set; } = new();
 }
-

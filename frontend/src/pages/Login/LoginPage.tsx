@@ -4,7 +4,6 @@ import {
   Lock,
   Mail,
   Moon,
-  ShieldCheck,
   Sun,
   User,
 } from 'lucide-react';
@@ -16,7 +15,6 @@ import { authService } from '../../features/auth';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { ApiError } from '../../services/api';
-import type { UserRole } from '../../types/auth.types';
 import { isValidEmail } from '../../utils/validators';
 import styles from './LoginPage.module.css';
 
@@ -30,7 +28,6 @@ export function LoginPage() {
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [step, setStep] = useState<AuthStep>('credentials');
-  const [role, setRole] = useState<UserRole>('Employee');
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -62,8 +59,8 @@ export function LoginPage() {
       return;
     }
 
-    if (mode === 'signup' && password.length < 6) {
-      setError('Password must be at least 6 characters.');
+    if (mode === 'signup' && password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
 
@@ -71,12 +68,11 @@ export function LoginPage() {
     try {
       const challenge =
         mode === 'login'
-          ? await authService.login({ email: email.trim(), password, role })
+          ? await authService.login({ email: email.trim(), password })
           : await authService.signup({
               fullName: fullName.trim(),
               email: email.trim(),
               password,
-              role,
             });
 
       setInfoMessage(challenge.message);
@@ -106,7 +102,6 @@ export function LoginPage() {
       const session = await authService.verifyOtp({
         email: email.trim(),
         otp: otp.trim(),
-        role,
       });
       loginSuccess(session);
       navigate('/dashboard', { replace: true });
@@ -121,7 +116,7 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      const challenge = await authService.resendOtp(email.trim(), role);
+      const challenge = await authService.resendOtp(email.trim());
       setInfoMessage(challenge.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to resend OTP.');
@@ -149,7 +144,7 @@ export function LoginPage() {
           <div>
             <h1 className={styles.brandTitle}>{appConfig.appName}</h1>
             <p className={styles.brandSubtitle}>
-              Sign in as Employee or HR to access the workspace
+              Sign in to access your PeoplePulse HR workspace
             </p>
           </div>
         </div>
@@ -177,28 +172,6 @@ export function LoginPage() {
               </button>
             </div>
 
-            <div className={styles.roleGroup}>
-              <span className={styles.fieldLabel}>Select Role</span>
-              <div className={styles.roleGrid}>
-                <button
-                  type="button"
-                  className={`${styles.roleCard} ${role === 'Employee' ? styles.roleCardActive : ''}`}
-                  onClick={() => setRole('Employee')}
-                >
-                  <User size={16} />
-                  <span>Employee</span>
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.roleCard} ${role === 'HR' ? styles.roleCardActive : ''}`}
-                  onClick={() => setRole('HR')}
-                >
-                  <ShieldCheck size={16} />
-                  <span>HR</span>
-                </button>
-              </div>
-            </div>
-
             <form className={styles.form} onSubmit={handleCredentialsSubmit}>
               {error && (
                 <div className={styles.alertError}>
@@ -220,19 +193,25 @@ export function LoginPage() {
               )}
 
               {mode === 'signup' && (
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Full Name</span>
-                  <div className={styles.inputWrap}>
-                    <User size={16} />
-                    <input
-                      type="text"
-                      required
-                      placeholder="Enter your full name"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                    />
+                <>
+                  <div className={styles.alertInfo}>
+                    New public accounts are automatically registered as <strong>Employee</strong>.
+                    Elevated roles are assigned by an administrator.
                   </div>
-                </label>
+                  <label className={styles.field}>
+                    <span className={styles.fieldLabel}>Full Name</span>
+                    <div className={styles.inputWrap}>
+                      <User size={16} />
+                      <input
+                        type="text"
+                        required
+                        placeholder="Enter your full name"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                      />
+                    </div>
+                  </label>
+                </>
               )}
 
               <label className={styles.field}>
@@ -256,8 +235,8 @@ export function LoginPage() {
                   <input
                     type="password"
                     required
-                    minLength={mode === 'signup' ? 6 : undefined}
-                    placeholder={mode === 'signup' ? 'Minimum 6 characters' : 'Enter your password'}
+                    minLength={mode === 'signup' ? 8 : undefined}
+                    placeholder={mode === 'signup' ? 'Minimum 8 characters' : 'Enter your password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
@@ -268,8 +247,8 @@ export function LoginPage() {
                 {submitting
                   ? 'Sending OTP...'
                   : mode === 'login'
-                    ? `Sign In as ${role} & Send OTP`
-                    : `Sign Up as ${role} & Send OTP`}
+                    ? 'Sign In & Send OTP'
+                    : 'Create Account & Send OTP'}
               </Button>
             </form>
           </>
@@ -326,8 +305,6 @@ export function LoginPage() {
             </div>
           </form>
         )}
-
-        
       </div>
     </div>
   );

@@ -49,6 +49,11 @@ public class HrDataStore
     private readonly IMongoCollection<AppUser> _users;
     private readonly IMongoCollection<OtpRecord> _otps;
     private readonly IMongoCollection<SequenceCounter> _counters;
+    private readonly IMongoCollection<RoleDefinition> _roles;
+    private readonly IMongoCollection<PermissionDefinition> _permissions;
+    private readonly IMongoCollection<RefreshTokenRecord> _refreshTokens;
+    private readonly IMongoCollection<AuditLog> _auditLogs;
+    private readonly IMongoCollection<CompanySettings> _companySettings;
 
     static HrDataStore()
     {
@@ -70,8 +75,16 @@ public class HrDataStore
         _users = database.GetCollection<AppUser>("users");
         _otps = database.GetCollection<OtpRecord>("otp_codes");
         _counters = database.GetCollection<SequenceCounter>("counters");
+        _roles = database.GetCollection<RoleDefinition>("roles");
+        _permissions = database.GetCollection<PermissionDefinition>("permissions");
+        _refreshTokens = database.GetCollection<RefreshTokenRecord>("refresh_tokens");
+        _auditLogs = database.GetCollection<AuditLog>("audit_logs");
+        _companySettings = database.GetCollection<CompanySettings>("company_settings");
 
         SeedIfEmpty(env);
+        EnsureCountersSynced();
+        SeedRbacAndCompanySettings();
+        EnsureIndexes();
     }
 
     public List<DepartmentViewModel> GetDepartments()
@@ -367,12 +380,11 @@ public class HrDataStore
 
     public bool DeleteEmployee(int id)
     {
-        var result = _employees.DeleteOne(e => e.Id == id);
-        if (result.DeletedCount == 0) return false;
-
-        _attendance.DeleteMany(a => a.EmployeeId == id);
-        _leaves.DeleteMany(l => l.EmployeeId == id);
-        return true;
+        // Soft-archive to preserve historical attendance, leave, and audit integrity.
+        var result = _employees.UpdateOne(
+            e => e.Id == id,
+            Builders<Employee>.Update.Set(e => e.Status, EmployeeStatus.Inactive));
+        return result.MatchedCount > 0;
     }
 
     public List<AttendanceViewModel> GetAttendance(
@@ -634,25 +646,38 @@ public class HrDataStore
         return (MapLeaveViewModel(leave, employees, departments), null);
     }
 
-    public LeaveRequestViewModel? ReviewLeaveRequest(int id, ReviewLeaveRequest request)
+    public (LeaveRequestViewModel? Leave, string? Error) ReviewLeaveRequestAtomic(int id, ReviewLeaveRequest request)
     {
-        var existing = _leaves.Find(l => l.Id == id).FirstOrDefault();
-        if (existing is null) return null;
+        var filter = Builders<LeaveRequest>.Filter.And(
+            Builders<LeaveRequest>.Filter.Eq(l => l.Id, id),
+            Builders<LeaveRequest>.Filter.Eq(l => l.Status, LeaveStatus.Pending));
 
-        existing.Status = request.Status;
-        existing.ReviewedBy = string.IsNullOrWhiteSpace(request.ReviewedBy) ? "HR Admin" : request.ReviewedBy.Trim();
-        existing.ReviewerNote = request.ReviewerNote?.Trim();
+        var update = Builders<LeaveRequest>.Update
+            .Set(l => l.Status, request.Status)
+            .Set(l => l.ReviewedBy, string.IsNullOrWhiteSpace(request.ReviewedBy) ? "HR Admin" : request.ReviewedBy.Trim())
+            .Set(l => l.ReviewerNote, request.ReviewerNote?.Trim());
 
-        _leaves.ReplaceOne(l => l.Id == id, existing);
+        var updated = _leaves.FindOneAndUpdate(
+            filter,
+            update,
+            new FindOneAndUpdateOptions<LeaveRequest> { ReturnDocument = ReturnDocument.After });
 
-        var employee = _employees.Find(e => e.Id == existing.EmployeeId).FirstOrDefault();
+        if (updated is null)
+        {
+            var exists = _leaves.Find(l => l.Id == id).FirstOrDefault();
+            if (exists is null) return (null, null);
+            return (null, $"Leave request is already {exists.Status} and cannot be reviewed again.");
+        }
+
+        var employee = _employees.Find(e => e.Id == updated.EmployeeId).FirstOrDefault();
         if (employee is not null && request.Status == LeaveStatus.Approved)
         {
-            var today = DateOnly.FromDateTime(DateTime.Today);
-            if (existing.StartDate <= today && existing.EndDate >= today)
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            if (updated.StartDate <= today && updated.EndDate >= today)
             {
-                employee.Status = EmployeeStatus.OnLeave;
-                _employees.ReplaceOne(e => e.Id == employee.Id, employee);
+                _employees.UpdateOne(
+                    e => e.Id == employee.Id,
+                    Builders<Employee>.Update.Set(e => e.Status, EmployeeStatus.OnLeave));
             }
         }
 
@@ -662,7 +687,13 @@ public class HrDataStore
         var employees = _employees.Find(FilterDefinition<Employee>.Empty)
             .ToList()
             .ToDictionary(e => e.Id);
-        return MapLeaveViewModel(existing, employees, departments);
+        return (MapLeaveViewModel(updated, employees, departments), null);
+    }
+
+    public LeaveRequestViewModel? ReviewLeaveRequest(int id, ReviewLeaveRequest request)
+    {
+        var (leave, _) = ReviewLeaveRequestAtomic(id, request);
+        return leave;
     }
 
     public DashboardSummary GetDashboardSummary()
@@ -717,16 +748,35 @@ public class HrDataStore
         return _users.Find(u => u.Email == normalized).FirstOrDefault();
     }
 
+    public AppUser? FindUserById(int userId)
+    {
+        return _users.Find(u => u.Id == userId).FirstOrDefault();
+    }
+
+    public Employee? FindEmployeeByEmail(string email)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        return _employees.Find(FilterDefinition<Employee>.Empty)
+            .ToList()
+            .FirstOrDefault(e => e.Email.Equals(normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
     public AppUser CreateUser(string fullName, string email, string passwordHash, UserRole role)
     {
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        var matchingEmployee = FindEmployeeByEmail(normalizedEmail);
+
         var user = new AppUser
         {
             Id = GetNextSequence("users"),
             FullName = fullName.Trim(),
-            Email = email.Trim().ToLowerInvariant(),
+            Email = normalizedEmail,
             PasswordHash = passwordHash,
             Role = role,
             IsVerified = false,
+            IsActive = true,
+            EmployeeId = matchingEmployee?.Id,
+            DepartmentId = matchingEmployee?.DepartmentId,
             CreatedAtUtc = DateTime.UtcNow
         };
         _users.InsertOne(user);
@@ -735,8 +785,125 @@ public class HrDataStore
 
     public void MarkUserVerified(int userId)
     {
-        var update = Builders<AppUser>.Update.Set(u => u.IsVerified, true);
+        var update = Builders<AppUser>.Update
+            .Set(u => u.IsVerified, true)
+            .Set(u => u.LastLoginAtUtc, DateTime.UtcNow)
+            .Set(u => u.FailedLoginAttempts, 0)
+            .Set(u => u.LockoutUntilUtc, null)
+            .Set(u => u.UpdatedAtUtc, DateTime.UtcNow);
         _users.UpdateOne(u => u.Id == userId, update);
+    }
+
+    public void RecordFailedLogin(int userId, int maxAttempts = 5, int lockoutMinutes = 15)
+    {
+        var user = FindUserById(userId);
+        if (user is null) return;
+
+        var attempts = user.FailedLoginAttempts + 1;
+        DateTime? lockoutUntil = attempts >= maxAttempts
+            ? DateTime.UtcNow.AddMinutes(lockoutMinutes)
+            : user.LockoutUntilUtc;
+
+        var update = Builders<AppUser>.Update
+            .Set(u => u.FailedLoginAttempts, attempts)
+            .Set(u => u.LockoutUntilUtc, lockoutUntil)
+            .Set(u => u.UpdatedAtUtc, DateTime.UtcNow);
+        _users.UpdateOne(u => u.Id == userId, update);
+    }
+
+    public void ResetFailedLogins(int userId)
+    {
+        var update = Builders<AppUser>.Update
+            .Set(u => u.FailedLoginAttempts, 0)
+            .Set(u => u.LockoutUntilUtc, null)
+            .Set(u => u.UpdatedAtUtc, DateTime.UtcNow);
+        _users.UpdateOne(u => u.Id == userId, update);
+    }
+
+    public List<ManagedUserViewModel> GetManagedUsers()
+    {
+        return _users.Find(FilterDefinition<AppUser>.Empty)
+            .SortBy(u => u.Id)
+            .ToList()
+            .Select(u => new ManagedUserViewModel
+            {
+                Id = u.Id,
+                FullName = u.FullName,
+                Email = u.Email,
+                Role = u.Role,
+                IsActive = u.IsActive,
+                IsVerified = u.IsVerified,
+                EmployeeId = u.EmployeeId,
+                DepartmentId = u.DepartmentId,
+                CreatedAtUtc = u.CreatedAtUtc,
+                LastLoginAtUtc = u.LastLoginAtUtc
+            })
+            .ToList();
+    }
+
+    public ManagedUserViewModel? UpdateUserRole(int userId, UserRole newRole, int? employeeId, int? departmentId)
+    {
+        var user = FindUserById(userId);
+        if (user is null) return null;
+
+        var update = Builders<AppUser>.Update
+            .Set(u => u.Role, newRole)
+            .Set(u => u.UpdatedAtUtc, DateTime.UtcNow);
+
+        if (employeeId.HasValue) update = update.Set(u => u.EmployeeId, employeeId.Value);
+        if (departmentId.HasValue) update = update.Set(u => u.DepartmentId, departmentId.Value);
+
+        var updated = _users.FindOneAndUpdate(
+            u => u.Id == userId,
+            update,
+            new FindOneAndUpdateOptions<AppUser> { ReturnDocument = ReturnDocument.After });
+
+        if (updated is null) return null;
+
+        return new ManagedUserViewModel
+        {
+            Id = updated.Id,
+            FullName = updated.FullName,
+            Email = updated.Email,
+            Role = updated.Role,
+            IsActive = updated.IsActive,
+            IsVerified = updated.IsVerified,
+            EmployeeId = updated.EmployeeId,
+            DepartmentId = updated.DepartmentId,
+            CreatedAtUtc = updated.CreatedAtUtc,
+            LastLoginAtUtc = updated.LastLoginAtUtc
+        };
+    }
+
+    public ManagedUserViewModel? UpdateUserStatus(int userId, bool isActive)
+    {
+        var updated = _users.FindOneAndUpdate(
+            u => u.Id == userId,
+            Builders<AppUser>.Update
+                .Set(u => u.IsActive, isActive)
+                .Set(u => u.UpdatedAtUtc, DateTime.UtcNow),
+            new FindOneAndUpdateOptions<AppUser> { ReturnDocument = ReturnDocument.After });
+
+        if (updated is null) return null;
+
+        if (!isActive)
+        {
+            RevokeAllUserRefreshTokens(userId);
+        }
+
+        return new ManagedUserViewModel
+        {
+            Id = updated.Id,
+            FullName = updated.FullName,
+            Email = updated.Email,
+            Role = updated.Role,
+            IsActive = updated.IsActive,
+            IsVerified = updated.IsVerified,
+            EmployeeId = updated.EmployeeId,
+            DepartmentId = updated.DepartmentId,
+            CreatedAtUtc = updated.CreatedAtUtc,
+            LastLoginAtUtc = updated.LastLoginAtUtc
+        };
     }
 
     public void SaveOtp(string email, UserRole role, string otpHash, DateTime expiresAtUtc)
@@ -747,9 +914,20 @@ public class HrDataStore
             Email = normalized,
             Role = role,
             OtpHash = otpHash,
+            AttemptCount = 0,
             ExpiresAtUtc = expiresAtUtc
         };
         _otps.ReplaceOne(o => o.Email == normalized, record, new ReplaceOptions { IsUpsert = true });
+    }
+
+    public int IncrementOtpAttempts(string email)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        var updated = _otps.FindOneAndUpdate(
+            o => o.Email == normalized,
+            Builders<OtpRecord>.Update.Inc(o => o.AttemptCount, 1),
+            new FindOneAndUpdateOptions<OtpRecord> { ReturnDocument = ReturnDocument.After });
+        return updated?.AttemptCount ?? 0;
     }
 
     public OtpRecord? GetOtp(string email)
@@ -763,6 +941,261 @@ public class HrDataStore
         var normalized = email.Trim().ToLowerInvariant();
         _otps.DeleteOne(o => o.Email == normalized);
     }
+
+    public RefreshTokenRecord CreateRefreshToken(int userId, string tokenHash, DateTime expiresAtUtc, string? familyId = null, string? ipAddress = null, string? userAgent = null)
+    {
+        var record = new RefreshTokenRecord
+        {
+            Id = GetNextSequence("refresh_tokens"),
+            UserId = userId,
+            TokenHash = tokenHash,
+            FamilyId = string.IsNullOrWhiteSpace(familyId) ? Guid.NewGuid().ToString("N") : familyId,
+            CreatedAtUtc = DateTime.UtcNow,
+            ExpiresAtUtc = expiresAtUtc,
+            CreatedByIp = ipAddress,
+            UserAgent = userAgent
+        };
+        _refreshTokens.InsertOne(record);
+        return record;
+    }
+
+    public RefreshTokenRecord? GetRefreshTokenByHash(string tokenHash)
+    {
+        return _refreshTokens.Find(r => r.TokenHash == tokenHash).FirstOrDefault();
+    }
+
+    public bool RevokeRefreshToken(string tokenHash, string? replacedByTokenHash = null)
+    {
+        var filter = Builders<RefreshTokenRecord>.Filter.And(
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.TokenHash, tokenHash),
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.RevokedAtUtc, null));
+
+        var update = Builders<RefreshTokenRecord>.Update
+            .Set(r => r.RevokedAtUtc, DateTime.UtcNow)
+            .Set(r => r.ReplacedByTokenHash, replacedByTokenHash);
+
+        var result = _refreshTokens.UpdateOne(filter, update);
+        return result.ModifiedCount > 0;
+    }
+
+    public void RevokeTokenFamily(string familyId)
+    {
+        var filter = Builders<RefreshTokenRecord>.Filter.And(
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.FamilyId, familyId),
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.RevokedAtUtc, null));
+
+        _refreshTokens.UpdateMany(filter, Builders<RefreshTokenRecord>.Update.Set(r => r.RevokedAtUtc, DateTime.UtcNow));
+    }
+
+    public void RevokeAllUserRefreshTokens(int userId)
+    {
+        var filter = Builders<RefreshTokenRecord>.Filter.And(
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.UserId, userId),
+            Builders<RefreshTokenRecord>.Filter.Eq(r => r.RevokedAtUtc, null));
+
+        _refreshTokens.UpdateMany(filter, Builders<RefreshTokenRecord>.Update.Set(r => r.RevokedAtUtc, DateTime.UtcNow));
+    }
+
+    public List<RoleDefinition> GetRoles()
+    {
+        return _roles.Find(FilterDefinition<RoleDefinition>.Empty)
+            .SortByDescending(r => r.HierarchyLevel)
+            .ToList();
+    }
+
+    public RoleDefinition? GetRoleById(int id)
+    {
+        return _roles.Find(r => r.Id == id).FirstOrDefault();
+    }
+
+    public RoleDefinition? GetRoleByCode(string code)
+    {
+        return _roles.Find(r => r.Code == code).FirstOrDefault();
+    }
+
+    public string GetRoleDisplayName(UserRole role)
+    {
+        return GetRoleByCode(role.ToString())?.Name ?? role.ToString();
+    }
+
+    public List<PermissionDefinition> GetPermissions()
+    {
+        return _permissions.Find(FilterDefinition<PermissionDefinition>.Empty)
+            .SortBy(p => p.Module)
+            .ThenBy(p => p.Key)
+            .ToList();
+    }
+
+    public List<string> GetPermissionsForRole(string roleCode)
+    {
+        if (string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase))
+        {
+            return PermissionKeys.All.Select(p => p.Key).ToList();
+        }
+
+        var role = _roles.Find(r => r.Code == roleCode).FirstOrDefault();
+        return role?.Permissions ?? [];
+    }
+
+    public RoleDefinition? UpdateRolePermissions(int roleId, IEnumerable<string> permissionKeys)
+    {
+        var existing = GetRoleById(roleId);
+        if (existing is null) return null;
+
+        var validKeys = PermissionKeys.All.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sanitized = permissionKeys
+            .Where(k => !string.IsNullOrWhiteSpace(k) && validKeys.Contains(k.Trim()))
+            .Select(k => k.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(k => k)
+            .ToList();
+
+        return _roles.FindOneAndUpdate(
+            r => r.Id == roleId,
+            Builders<RoleDefinition>.Update.Set(r => r.Permissions, sanitized),
+            new FindOneAndUpdateOptions<RoleDefinition> { ReturnDocument = ReturnDocument.After });
+    }
+
+    public void LogAudit(
+        int? actorUserId,
+        string actorEmail,
+        string actorRole,
+        string action,
+        string module,
+        string entityType,
+        string? entityId = null,
+        object? before = null,
+        object? after = null,
+        string? ipAddress = null,
+        string? userAgent = null,
+        string? notes = null)
+    {
+        var entry = new AuditLog
+        {
+            Id = GetNextSequence("audit_logs"),
+            ActorUserId = actorUserId,
+            ActorEmail = string.IsNullOrWhiteSpace(actorEmail) ? "system" : actorEmail,
+            ActorRole = string.IsNullOrWhiteSpace(actorRole) ? "system" : actorRole,
+            Action = action,
+            Module = module,
+            EntityType = entityType,
+            EntityId = entityId,
+            BeforeJson = before is null ? null : JsonSerializer.Serialize(before),
+            AfterJson = after is null ? null : JsonSerializer.Serialize(after),
+            IpAddress = ipAddress,
+            UserAgent = userAgent,
+            Notes = notes,
+            TimestampUtc = DateTime.UtcNow
+        };
+        _auditLogs.InsertOne(entry);
+    }
+
+    public PagedAuditLogsResult GetAuditLogs(string? module = null, string? action = null, int? actorUserId = null, int page = 1, int pageSize = 30)
+    {
+        var builder = Builders<AuditLog>.Filter;
+        var filters = new List<FilterDefinition<AuditLog>>();
+
+        if (!string.IsNullOrWhiteSpace(module)) filters.Add(builder.Eq(a => a.Module, module.Trim()));
+        if (!string.IsNullOrWhiteSpace(action)) filters.Add(builder.Eq(a => a.Action, action.Trim()));
+        if (actorUserId.HasValue) filters.Add(builder.Eq(a => a.ActorUserId, actorUserId.Value));
+
+        var combined = filters.Count == 0 ? builder.Empty : builder.And(filters);
+        var totalCount = (int)_auditLogs.CountDocuments(combined);
+        var safeSize = Math.Clamp(pageSize, 1, 100);
+        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)safeSize));
+        var safePage = Math.Clamp(page, 1, totalPages);
+
+        var items = _auditLogs.Find(combined)
+            .SortByDescending(a => a.TimestampUtc)
+            .ThenByDescending(a => a.Id)
+            .Skip((safePage - 1) * safeSize)
+            .Limit(safeSize)
+            .ToList();
+
+        return new PagedAuditLogsResult
+        {
+            Items = items,
+            TotalCount = totalCount,
+            Page = safePage,
+            PageSize = safeSize,
+            TotalPages = totalPages
+        };
+    }
+
+    public CompanySettings GetCompanySettings()
+    {
+        var settings = _companySettings.Find(s => s.Id == 1).FirstOrDefault();
+        if (settings is not null) return settings;
+
+        settings = new CompanySettings { Id = 1 };
+        _companySettings.InsertOne(settings);
+        return settings;
+    }
+
+    public CompanySettings UpdateCompanySettings(CompanySettings updated, int actorUserId)
+    {
+        updated.Id = 1;
+        updated.UpdatedAtUtc = DateTime.UtcNow;
+        updated.UpdatedByUserId = actorUserId;
+        _companySettings.ReplaceOne(s => s.Id == 1, updated, new ReplaceOptions { IsUpsert = true });
+        return updated;
+    }
+
+    public UserProfileViewModel BuildUserProfile(AppUser user)
+    {
+        return new UserProfileViewModel
+        {
+            Id = user.Id,
+            FullName = user.FullName,
+            Email = user.Email,
+            Role = user.Role,
+            RoleDisplayName = GetRoleDisplayName(user.Role),
+            EmployeeId = user.EmployeeId,
+            DepartmentId = user.DepartmentId,
+            IsActive = user.IsActive,
+            Permissions = GetPermissionsForRole(user.Role.ToString())
+        };
+    }
+
+    public HashSet<int>? GetScopedEmployeeIds(int userId, string roleCode)
+    {
+        if (string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(roleCode, nameof(UserRole.HR), StringComparison.OrdinalIgnoreCase))
+        {
+            return null; // Unrestricted company-wide scope
+        }
+
+        var user = FindUserById(userId);
+        if (user is null) return [];
+
+        if (string.Equals(roleCode, nameof(UserRole.Manager), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(roleCode, nameof(UserRole.TeamLeader), StringComparison.OrdinalIgnoreCase))
+        {
+            var deptId = user.DepartmentId;
+            if (!deptId.HasValue && user.EmployeeId.HasValue)
+            {
+                deptId = _employees.Find(e => e.Id == user.EmployeeId.Value).FirstOrDefault()?.DepartmentId;
+            }
+            if (!deptId.HasValue)
+            {
+                var emp = FindEmployeeByEmail(user.Email);
+                deptId = emp?.DepartmentId;
+            }
+
+            if (deptId.HasValue)
+            {
+                return _employees.Find(e => e.DepartmentId == deptId.Value)
+                    .Project(e => e.Id)
+                    .ToList()
+                    .ToHashSet();
+            }
+        }
+
+        var ownId = user.EmployeeId ?? FindEmployeeByEmail(user.Email)?.Id;
+        return ownId.HasValue ? [ownId.Value] : [];
+    }
+
+    public int AllocateNextId(string sequenceName) => GetNextSequence(sequenceName);
 
     private int GetNextSequence(string sequenceName)
     {
@@ -821,6 +1254,220 @@ public class HrDataStore
         var filter = Builders<SequenceCounter>.Filter.Eq(c => c.Name, name);
         var update = Builders<SequenceCounter>.Update.Set(c => c.Value, value);
         _counters.UpdateOne(filter, update, new UpdateOptions { IsUpsert = true });
+    }
+
+    private void EnsureCounterAtLeast(string name, int minValue)
+    {
+        var existing = _counters.Find(c => c.Name == name).FirstOrDefault();
+        if (existing is null || existing.Value < minValue)
+        {
+            SetCounter(name, minValue);
+        }
+    }
+
+    private void EnsureCountersSynced()
+    {
+        var maxDept = _departments.Find(FilterDefinition<Department>.Empty).SortByDescending(d => d.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxEmp = _employees.Find(FilterDefinition<Employee>.Empty).SortByDescending(e => e.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxAtt = _attendance.Find(FilterDefinition<AttendanceRecord>.Empty).SortByDescending(a => a.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxLeave = _leaves.Find(FilterDefinition<LeaveRequest>.Empty).SortByDescending(l => l.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxUser = _users.Find(FilterDefinition<AppUser>.Empty).SortByDescending(u => u.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxRefresh = _refreshTokens.Find(FilterDefinition<RefreshTokenRecord>.Empty).SortByDescending(r => r.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxAudit = _auditLogs.Find(FilterDefinition<AuditLog>.Empty).SortByDescending(a => a.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxRole = _roles.Find(FilterDefinition<RoleDefinition>.Empty).SortByDescending(r => r.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+        var maxPerm = _permissions.Find(FilterDefinition<PermissionDefinition>.Empty).SortByDescending(p => p.Id).Limit(1).FirstOrDefault()?.Id ?? 0;
+
+        EnsureCounterAtLeast("departments", maxDept);
+        EnsureCounterAtLeast("employees", maxEmp);
+        EnsureCounterAtLeast("attendance_records", maxAtt);
+        EnsureCounterAtLeast("leave_requests", maxLeave);
+        EnsureCounterAtLeast("users", maxUser);
+        EnsureCounterAtLeast("refresh_tokens", maxRefresh);
+        EnsureCounterAtLeast("audit_logs", maxAudit);
+        EnsureCounterAtLeast("roles", maxRole);
+        EnsureCounterAtLeast("permissions", maxPerm);
+    }
+
+    private void SeedRbacAndCompanySettings()
+    {
+        // Seed permissions catalog idempotently
+        var existingPermKeys = _permissions.Find(FilterDefinition<PermissionDefinition>.Empty)
+            .Project(p => p.Key)
+            .ToList()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (key, module, description) in PermissionKeys.All)
+        {
+            if (existingPermKeys.Contains(key)) continue;
+            _permissions.InsertOne(new PermissionDefinition
+            {
+                Id = GetNextSequence("permissions"),
+                Key = key,
+                Module = module,
+                Description = description
+            });
+        }
+
+        // Seed 5 system roles idempotently
+        var defaultRoles = new List<(UserRole Role, string Name, string Description, int Level, string[] Perms)>
+        {
+            (UserRole.SuperAdmin, "Super Admin", "Full platform-level administrative access.", 100,
+                PermissionKeys.All.Select(p => p.Key).ToArray()),
+            (UserRole.HR, "Admin / HR", "Company-level HR, people operations, settings, and payroll management.", 80,
+                [
+                    PermissionKeys.EmployeeView, PermissionKeys.EmployeeViewAll, PermissionKeys.EmployeeCreate,
+                    PermissionKeys.EmployeeUpdate, PermissionKeys.EmployeeArchive, PermissionKeys.EmployeeSalaryView,
+                    PermissionKeys.DepartmentView, PermissionKeys.DepartmentManage,
+                    PermissionKeys.AttendanceView, PermissionKeys.AttendanceViewAll, PermissionKeys.AttendanceManage, PermissionKeys.AttendanceApprove,
+                    PermissionKeys.LeaveApply, PermissionKeys.LeaveView, PermissionKeys.LeaveViewAll, PermissionKeys.LeaveApprove,
+                    PermissionKeys.PayrollView, PermissionKeys.PayrollManage, PermissionKeys.PayrollApprove,
+                    PermissionKeys.PerformanceView, PermissionKeys.PerformanceManage,
+                    PermissionKeys.RecruitmentManage, PermissionKeys.TrainingManage, PermissionKeys.AssetManage,
+                    PermissionKeys.ExpenseApprove, PermissionKeys.DocumentManage,
+                    PermissionKeys.SettingsView, PermissionKeys.SettingsManage,
+                    PermissionKeys.AuditView, PermissionKeys.RoleView, PermissionKeys.UserManage
+                ]),
+            (UserRole.Manager, "Manager", "Department-level manager with team oversight and approval authority.", 60,
+                [
+                    PermissionKeys.EmployeeView, PermissionKeys.DepartmentView,
+                    PermissionKeys.AttendanceView, PermissionKeys.AttendanceApprove,
+                    PermissionKeys.LeaveApply, PermissionKeys.LeaveView, PermissionKeys.LeaveApprove,
+                    PermissionKeys.PerformanceView, PermissionKeys.PerformanceManage,
+                    PermissionKeys.ExpenseApprove, PermissionKeys.SettingsView
+                ]),
+            (UserRole.TeamLeader, "Team Leader", "Team lead with scoped team visibility and first-level approval rights.", 40,
+                [
+                    PermissionKeys.EmployeeView,
+                    PermissionKeys.AttendanceView, PermissionKeys.AttendanceApprove,
+                    PermissionKeys.LeaveApply, PermissionKeys.LeaveView, PermissionKeys.LeaveApprove,
+                    PermissionKeys.PerformanceView
+                ]),
+            (UserRole.Employee, "Employee", "Standard employee self-service access to personal records.", 10,
+                [
+                    PermissionKeys.EmployeeView,
+                    PermissionKeys.AttendanceView,
+                    PermissionKeys.LeaveApply, PermissionKeys.LeaveView,
+                    PermissionKeys.PerformanceView
+                ])
+        };
+
+        foreach (var (role, name, description, level, perms) in defaultRoles)
+        {
+            var code = role.ToString();
+            var existing = _roles.Find(r => r.Code == code).FirstOrDefault();
+            if (existing is not null) continue;
+
+            _roles.InsertOne(new RoleDefinition
+            {
+                Id = GetNextSequence("roles"),
+                Code = code,
+                Name = name,
+                Description = description,
+                HierarchyLevel = level,
+                IsSystem = true,
+                Permissions = perms.ToList()
+            });
+        }
+
+        // Seed single-company default settings (Id = 1)
+        if (_companySettings.CountDocuments(s => s.Id == 1) == 0)
+        {
+            _companySettings.InsertOne(new CompanySettings { Id = 1 });
+        }
+
+        // Backfill IsActive = true on legacy user documents missing the field
+        var legacyFilter = Builders<AppUser>.Filter.Exists("IsActive", false);
+        _users.UpdateMany(legacyFilter, Builders<AppUser>.Update.Set(u => u.IsActive, true));
+    }
+
+    private void EnsureIndexes()
+    {
+        TryCreateIndex(() => _users.Indexes.CreateOne(
+            new CreateIndexModel<AppUser>(
+                Builders<AppUser>.IndexKeys.Ascending(u => u.Email),
+                new CreateIndexOptions { Unique = true, Name = "ux_users_email" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.Email),
+                new CreateIndexOptions { Unique = true, Name = "ux_employees_email" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.EmployeeCode),
+                new CreateIndexOptions { Unique = true, Name = "ux_employees_code" })));
+
+        TryCreateIndex(() => _employees.Indexes.CreateOne(
+            new CreateIndexModel<Employee>(
+                Builders<Employee>.IndexKeys.Ascending(e => e.DepartmentId).Ascending(e => e.Status),
+                new CreateIndexOptions { Name = "ix_employees_dept_status" })));
+
+        TryCreateIndex(() => _departments.Indexes.CreateOne(
+            new CreateIndexModel<Department>(
+                Builders<Department>.IndexKeys.Ascending(d => d.Code),
+                new CreateIndexOptions { Unique = true, Name = "ux_departments_code" })));
+
+        TryCreateIndex(() => _attendance.Indexes.CreateOne(
+            new CreateIndexModel<AttendanceRecord>(
+                Builders<AttendanceRecord>.IndexKeys.Ascending(a => a.EmployeeId).Ascending(a => a.Date),
+                new CreateIndexOptions { Unique = true, Name = "ux_attendance_emp_date" })));
+
+        TryCreateIndex(() => _leaves.Indexes.CreateOne(
+            new CreateIndexModel<LeaveRequest>(
+                Builders<LeaveRequest>.IndexKeys.Ascending(l => l.EmployeeId).Ascending(l => l.Status).Descending(l => l.CreatedAtUtc),
+                new CreateIndexOptions { Name = "ix_leaves_emp_status_created" })));
+
+        TryCreateIndex(() => _otps.Indexes.CreateOne(
+            new CreateIndexModel<OtpRecord>(
+                Builders<OtpRecord>.IndexKeys.Ascending(o => o.ExpiresAtUtc),
+                new CreateIndexOptions { ExpireAfter = TimeSpan.Zero, Name = "ttl_otps_expires" })));
+
+        TryCreateIndex(() => _refreshTokens.Indexes.CreateOne(
+            new CreateIndexModel<RefreshTokenRecord>(
+                Builders<RefreshTokenRecord>.IndexKeys.Ascending(r => r.TokenHash),
+                new CreateIndexOptions { Unique = true, Name = "ux_refresh_token_hash" })));
+
+        TryCreateIndex(() => _refreshTokens.Indexes.CreateOne(
+            new CreateIndexModel<RefreshTokenRecord>(
+                Builders<RefreshTokenRecord>.IndexKeys.Ascending(r => r.UserId).Ascending(r => r.FamilyId),
+                new CreateIndexOptions { Name = "ix_refresh_user_family" })));
+
+        TryCreateIndex(() => _refreshTokens.Indexes.CreateOne(
+            new CreateIndexModel<RefreshTokenRecord>(
+                Builders<RefreshTokenRecord>.IndexKeys.Ascending(r => r.ExpiresAtUtc),
+                new CreateIndexOptions { ExpireAfter = TimeSpan.Zero, Name = "ttl_refresh_expires" })));
+
+        TryCreateIndex(() => _roles.Indexes.CreateOne(
+            new CreateIndexModel<RoleDefinition>(
+                Builders<RoleDefinition>.IndexKeys.Ascending(r => r.Code),
+                new CreateIndexOptions { Unique = true, Name = "ux_roles_code" })));
+
+        TryCreateIndex(() => _permissions.Indexes.CreateOne(
+            new CreateIndexModel<PermissionDefinition>(
+                Builders<PermissionDefinition>.IndexKeys.Ascending(p => p.Key),
+                new CreateIndexOptions { Unique = true, Name = "ux_permissions_key" })));
+
+        TryCreateIndex(() => _auditLogs.Indexes.CreateOne(
+            new CreateIndexModel<AuditLog>(
+                Builders<AuditLog>.IndexKeys.Descending(a => a.TimestampUtc),
+                new CreateIndexOptions { Name = "ix_audit_timestamp" })));
+
+        TryCreateIndex(() => _auditLogs.Indexes.CreateOne(
+            new CreateIndexModel<AuditLog>(
+                Builders<AuditLog>.IndexKeys.Ascending(a => a.Module).Ascending(a => a.Action),
+                new CreateIndexOptions { Name = "ix_audit_module_action" })));
+    }
+
+    private static void TryCreateIndex(Action createAction)
+    {
+        try
+        {
+            createAction();
+        }
+        catch
+        {
+            // Avoid blocking startup if legacy duplicate data exists; unique index will be applied once cleaned.
+        }
     }
 
     private static EmployeeViewModel MapEmployeeViewModel(Employee e, IReadOnlyDictionary<int, string> departments)

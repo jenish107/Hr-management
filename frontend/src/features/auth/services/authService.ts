@@ -16,8 +16,9 @@ export const authService = {
     api.post<OtpChallengeResponse>('/api/auth/signup', payload),
   verifyOtp: (payload: VerifyOtpPayload) =>
     api.post<AuthSessionResponse>('/api/auth/verify-otp', payload),
-  resendOtp: (email: string, role: UserRole) =>
+  resendOtp: (email: string, role?: UserRole) =>
     api.post<OtpChallengeResponse>('/api/auth/resend-otp', { email, role }),
+  logout: (refreshToken: string | null, revokeAllSessions = false) =>
+    api.post<{ message: string }>('/api/auth/logout', { refreshToken, revokeAllSessions }),
   me: () => api.get<AuthUser>('/api/auth/me'),
 };
-

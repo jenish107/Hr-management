@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { authService } from '../features/auth';
-import { getStoredToken, setStoredToken } from '../services/api';
+import {
+  clearAuthTokens,
+  getStoredRefreshToken,
+  getStoredToken,
+  setStoredRefreshToken,
+  setStoredToken,
+} from '../services/api';
 import type { AuthSessionResponse, AuthUser } from '../types/auth.types';
 import { AuthContext } from './authContextInstance';
 
@@ -21,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!active) return;
-        setStoredToken(null);
+        clearAuthTokens();
         setUser(null);
       })
       .finally(() => {
@@ -33,14 +39,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (!user) return false;
+      if (user.role === 'SuperAdmin') return true;
+      return (user.permissions ?? []).includes(permission);
+    },
+    [user],
+  );
+
   const loginSuccess = useCallback((session: AuthSessionResponse) => {
     setStoredToken(session.token);
+    if (session.refreshToken) {
+      setStoredRefreshToken(session.refreshToken);
+    }
     setUser(session.user);
     setIsInitializing(false);
   }, []);
 
   const logout = useCallback(() => {
-    setStoredToken(null);
+    const refreshToken = getStoredRefreshToken();
+    if (getStoredToken()) {
+      void authService.logout(refreshToken).catch(() => {
+        // Ignore network errors during logout cleanup
+      });
+    }
+    clearAuthTokens();
     setUser(null);
   }, []);
 
@@ -50,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isAuthenticated: Boolean(user),
         isInitializing,
+        hasPermission,
         loginSuccess,
         logout,
       }}

@@ -5,11 +5,18 @@ import type { UserRole } from '../types/auth.types';
 
 interface ProtectedRouteProps {
   allowedRoles?: UserRole[];
+  requiredPermission?: string;
+  anyOfPermissions?: string[];
   children: ReactNode;
 }
 
-export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
-  const { user, isAuthenticated, isInitializing } = useAuth();
+export function ProtectedRoute({
+  allowedRoles,
+  requiredPermission,
+  anyOfPermissions,
+  children,
+}: ProtectedRouteProps) {
+  const { user, isAuthenticated, isInitializing, hasPermission } = useAuth();
 
   if (isInitializing) {
     return <div className="state-box">Verifying session...</div>;
@@ -20,6 +27,14 @@ export function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) 
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (requiredPermission && !hasPermission(requiredPermission)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  if (anyOfPermissions && !anyOfPermissions.some((p) => hasPermission(p))) {
     return <Navigate to="/dashboard" replace />;
   }
 

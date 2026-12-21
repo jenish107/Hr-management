@@ -2,13 +2,16 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { MainLayout } from '../components/layout/MainLayout';
 import { HrDataProvider } from '../context/HrDataContext';
 import { useAuth } from '../hooks/useAuth';
+import { AccessControlPage } from '../pages/AccessControl';
 import { AttendancePage } from '../pages/Attendance';
+import { AuditLogsPage } from '../pages/AuditLogs';
 import { DashboardPage } from '../pages/Dashboard';
 import { DepartmentsPage } from '../pages/Departments';
 import { EmployeesPage } from '../pages/Employees';
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
 import { NotFoundPage } from '../pages/NotFound';
+import { CompanySettingsPage } from '../pages/Settings';
 import { ProtectedRoute } from './ProtectedRoute';
 
 function PublicLoginRoute() {
@@ -35,17 +38,62 @@ export function AppRoutes() {
       >
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/employees" element={<EmployeesPage />} />
+        <Route
+          path="/employees"
+          element={
+            <ProtectedRoute requiredPermission="employee.view">
+              <EmployeesPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/departments"
           element={
-            <ProtectedRoute allowedRoles={['HR']}>
+            <ProtectedRoute requiredPermission="department.view">
               <DepartmentsPage />
             </ProtectedRoute>
           }
         />
-        <Route path="/attendance" element={<AttendancePage />} />
-        <Route path="/leaves" element={<LeavesPage />} />
+        <Route
+          path="/attendance"
+          element={
+            <ProtectedRoute requiredPermission="attendance.view">
+              <AttendancePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/leaves"
+          element={
+            <ProtectedRoute requiredPermission="leave.view">
+              <LeavesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/access"
+          element={
+            <ProtectedRoute anyOfPermissions={['user.manage', 'role.view']}>
+              <AccessControlPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/audit-logs"
+          element={
+            <ProtectedRoute requiredPermission="audit.view">
+              <AuditLogsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <ProtectedRoute requiredPermission="settings.view">
+              <CompanySettingsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
