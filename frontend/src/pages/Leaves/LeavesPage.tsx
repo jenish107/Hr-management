@@ -166,34 +166,60 @@ export function LeavesPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Leave Management' }]} />
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Button size="sm" variant={tab === 'requests' ? 'primary' : 'secondary'} onClick={() => setTab('requests')}>
+      <div className="tab-group" role="tablist" aria-label="Leave management sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'requests'}
+          className={`tab-btn ${tab === 'requests' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('requests')}
+        >
           Requests ({leaves.leaves.length})
-        </Button>
-        <Button size="sm" variant={tab === 'balances' ? 'primary' : 'secondary'} onClick={() => setTab('balances')}>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'balances'}
+          className={`tab-btn ${tab === 'balances' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('balances')}
+        >
           My Balances
-        </Button>
-        <Button size="sm" variant={tab === 'holidays' ? 'primary' : 'secondary'} onClick={() => setTab('holidays')}>
-          <Calendar size={14} />
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'holidays'}
+          className={`tab-btn ${tab === 'holidays' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('holidays')}
+        >
+          <Calendar size={14} aria-hidden="true" />
           <span>Holidays ({holidays.length})</span>
-        </Button>
-        <Button size="sm" variant={tab === 'types' ? 'primary' : 'secondary'} onClick={() => setTab('types')}>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'types'}
+          className={`tab-btn ${tab === 'types' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('types')}
+        >
           Leave Types ({types.length})
-        </Button>
+        </button>
         {canViewSettings && (
-          <Button size="sm" variant={tab === 'workflows' ? 'primary' : 'secondary'} onClick={() => setTab('workflows')}>
-            <GitBranch size={14} />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'workflows'}
+            className={`tab-btn ${tab === 'workflows' ? 'tab-btn--active' : ''}`}
+            onClick={() => setTab('workflows')}
+          >
+            <GitBranch size={14} aria-hidden="true" />
             <span>Workflows ({workflows.length})</span>
-          </Button>
+          </button>
         )}
       </div>
 
-      {notice && (
-        <div className="card" style={{ padding: '12px 16px', borderColor: 'var(--success)', color: 'var(--success)' }}>
-          {notice}
-        </div>
-      )}
-      {error && <div className="state-box state-box--error">{error}</div>}
+      {notice && <div className="notice-banner" role="status">{notice}</div>}
+      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
 
       {tab === 'requests' && (
         <div className="stack-lg">

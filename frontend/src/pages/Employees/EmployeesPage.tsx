@@ -219,14 +219,27 @@ export function EmployeesPage() {
                     <tr key={emp.id}>
                       <td><code>{emp.employeeCode}</code></td>
                       <td>
-                        <Link
-                          to={`/employees/${emp.id}`}
-                          className="row-title"
-                          style={{ color: 'var(--text)', textDecoration: 'none' }}
-                        >
-                          {emp.fullName}
-                        </Link>
-                        <div className="muted-text">{emp.email}</div>
+                        <div className="employee-cell">
+                          <div className="avatar avatar--sm" aria-hidden="true">
+                            {emp.fullName
+                              .trim()
+                              .split(/\s+/)
+                              .slice(0, 2)
+                              .map((p) => p[0] ?? '')
+                              .join('')
+                              .toUpperCase()}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <Link
+                              to={`/employees/${emp.id}`}
+                              className="row-title"
+                              style={{ color: 'var(--text)', textDecoration: 'none' }}
+                            >
+                              {emp.fullName}
+                            </Link>
+                            <div className="muted-text">{emp.email}</div>
+                          </div>
+                        </div>
                       </td>
                       <td>
                         <div>{emp.designationTitle ?? emp.jobTitle}</div>

@@ -11,13 +11,14 @@ interface StatCardProps {
 export function StatCard({ title, value, subtitle, icon, accent = 'indigo' }: StatCardProps) {
   return (
     <div className="stat-card">
-      <div className={`stat-icon stat-icon--${accent}`}>{icon}</div>
       <div className="stat-content">
         <span className="stat-title">{title}</span>
         <strong className="stat-value">{value}</strong>
         {subtitle && <span className="stat-subtitle">{subtitle}</span>}
       </div>
+      <div className={`stat-icon stat-icon--${accent}`} aria-hidden="true">
+        {icon}
+      </div>
     </div>
   );
 }
-

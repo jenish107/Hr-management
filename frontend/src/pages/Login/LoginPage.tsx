@@ -1,11 +1,15 @@
 import {
   ArrowLeft,
+  CalendarCheck2,
   KeyRound,
+  Layers,
   Lock,
   Mail,
   Moon,
+  ShieldCheck,
   Sun,
   User,
+  Users,
 } from 'lucide-react';
 import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +24,8 @@ import styles from './LoginPage.module.css';
 
 type AuthMode = 'login' | 'signup';
 type AuthStep = 'credentials' | 'otp';
+
+const CURRENT_YEAR = new Date().getFullYear();
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -127,184 +133,250 @@ export function LoginPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.themeCorner}>
-        <Button
-          variant="secondary"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        >
-          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-          <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
-        </Button>
-      </div>
-
-      <div className={styles.card}>
-        <div className={styles.brandRow}>
-          <div className={styles.brandMark}>PP</div>
+      {/* Left Enterprise Brand Panel */}
+      <aside className={styles.brandPanel} aria-label="Platform overview">
+        <div className={styles.brandPanelHeader}>
+          <div className={styles.panelLogo} aria-hidden="true">
+            <Layers size={21} strokeWidth={2.2} />
+          </div>
           <div>
-            <h1 className={styles.brandTitle}>{appConfig.appName}</h1>
-            <p className={styles.brandSubtitle}>
-              Sign in to access your PeoplePulse HR workspace
-            </p>
+            <div className={styles.panelBrandName}>{appConfig.appName}</div>
+            <div className={styles.panelBrandTag}>Enterprise HR Management</div>
           </div>
         </div>
 
-        {step === 'credentials' && (
-          <>
-            <div className={styles.modeTabs} role="tablist" aria-label="Authentication mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'login'}
-                className={`${styles.modeTab} ${mode === 'login' ? styles.modeTabActive : ''}`}
-                onClick={() => switchMode('login')}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'signup'}
-                className={`${styles.modeTab} ${mode === 'signup' ? styles.modeTabActive : ''}`}
-                onClick={() => switchMode('signup')}
-              >
-                Sign Up
-              </button>
+        <div className={styles.panelContent}>
+          <h2 className={styles.panelHeading}>
+            Modern workforce operations, unified.
+          </h2>
+          <p className={styles.panelText}>
+            Manage employees, departments, attendance, leaves, payroll, and analytics from a
+            single secure, role-based workspace.
+          </p>
+
+          <div className={styles.featureList}>
+            <div className={styles.featureItem}>
+              <Users size={18} className={styles.featureIcon} aria-hidden="true" />
+              <span>Centralized employee directory &amp; department hierarchy</span>
             </div>
+            <div className={styles.featureItem}>
+              <CalendarCheck2 size={18} className={styles.featureIcon} aria-hidden="true" />
+              <span>GPS-verified attendance, shifts &amp; approval workflows</span>
+            </div>
+            <div className={styles.featureItem}>
+              <ShieldCheck size={18} className={styles.featureIcon} aria-hidden="true" />
+              <span>Two-factor Gmail OTP sign-in &amp; granular RBAC security</span>
+            </div>
+          </div>
+        </div>
 
-            <form className={styles.form} onSubmit={handleCredentialsSubmit}>
-              {error && (
-                <div className={styles.alertError}>
-                  <span>{error}</span>
-                  {userNotFound && mode === 'login' && (
-                    <button
-                      type="button"
-                      className={styles.inlineAction}
-                      onClick={() => {
-                        setMode('signup');
-                        setError(null);
-                        setUserNotFound(false);
-                      }}
-                    >
-                      Create an account with {email || 'this email'}
-                    </button>
-                  )}
-                </div>
-              )}
+        <div className={styles.panelFooter}>
+          &copy; {CURRENT_YEAR} {appConfig.appName}. Secure enterprise portal.
+        </div>
+      </aside>
 
-              {mode === 'signup' && (
-                <>
-                  <div className={styles.alertInfo}>
-                    New public accounts are automatically registered as <strong>Employee</strong>.
-                    Elevated roles are assigned by an administrator.
+      {/* Right Authentication Area */}
+      <div className={styles.authSide}>
+        <div className={styles.themeCorner}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </Button>
+        </div>
+
+        <div className={styles.card}>
+          <div className={styles.brandRow}>
+            <div className={styles.brandMark} aria-hidden="true">
+              <Layers size={19} strokeWidth={2.2} />
+            </div>
+            <div>
+              <h1 className={styles.brandTitle}>
+                {step === 'otp'
+                  ? 'Verify your identity'
+                  : mode === 'login'
+                    ? 'Welcome back'
+                    : 'Create your account'}
+              </h1>
+              <p className={styles.brandSubtitle}>
+                {step === 'otp'
+                  ? 'Enter the 6-digit verification code sent to your email'
+                  : `Sign in to access your ${appConfig.appName} workspace`}
+              </p>
+            </div>
+          </div>
+
+          {step === 'credentials' && (
+            <>
+              <div className={styles.modeTabs} role="tablist" aria-label="Authentication mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login'}
+                  className={`${styles.modeTab} ${mode === 'login' ? styles.modeTabActive : ''}`}
+                  onClick={() => switchMode('login')}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'signup'}
+                  className={`${styles.modeTab} ${mode === 'signup' ? styles.modeTabActive : ''}`}
+                  onClick={() => switchMode('signup')}
+                >
+                  Sign Up
+                </button>
+              </div>
+
+              <form className={styles.form} onSubmit={handleCredentialsSubmit}>
+                {error && (
+                  <div className={styles.alertError} role="alert">
+                    <span>{error}</span>
+                    {userNotFound && mode === 'login' && (
+                      <button
+                        type="button"
+                        className={styles.inlineAction}
+                        onClick={() => {
+                          setMode('signup');
+                          setError(null);
+                          setUserNotFound(false);
+                        }}
+                      >
+                        Create an account with {email || 'this email'}
+                      </button>
+                    )}
                   </div>
-                  <label className={styles.field}>
-                    <span className={styles.fieldLabel}>Full Name</span>
-                    <div className={styles.inputWrap}>
-                      <User size={16} />
-                      <input
-                        type="text"
-                        required
-                        placeholder="Enter your full name"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                      />
+                )}
+
+                {mode === 'signup' && (
+                  <>
+                    <div className={styles.alertInfo}>
+                      New public accounts are automatically registered as{' '}
+                      <strong>Employee</strong>. Elevated roles are assigned by an administrator.
                     </div>
-                  </label>
-                </>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Full Name</span>
+                      <div className={styles.inputWrap}>
+                        <User size={16} aria-hidden="true" />
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          placeholder="Enter your full name"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                        />
+                      </div>
+                    </label>
+                  </>
+                )}
+
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Email Address</span>
+                  <div className={styles.inputWrap}>
+                    <Mail size={16} aria-hidden="true" />
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      placeholder="you@company.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                </label>
+
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Password</span>
+                  <div className={styles.inputWrap}>
+                    <Lock size={16} aria-hidden="true" />
+                    <input
+                      type="password"
+                      required
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      minLength={mode === 'signup' ? 8 : undefined}
+                      placeholder={
+                        mode === 'signup' ? 'Minimum 8 characters' : 'Enter your password'
+                      }
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                </label>
+
+                <Button type="submit" className={styles.submitBtn} disabled={submitting}>
+                  {submitting
+                    ? 'Sending OTP...'
+                    : mode === 'login'
+                      ? 'Sign In & Send OTP'
+                      : 'Create Account & Send OTP'}
+                </Button>
+              </form>
+            </>
+          )}
+
+          {step === 'otp' && (
+            <form className={styles.form} onSubmit={handleVerifyOtp}>
+              {infoMessage && <div className={styles.alertInfo}>{infoMessage}</div>}
+              {error && (
+                <div className={styles.alertError} role="alert">
+                  {error}
+                </div>
               )}
 
               <label className={styles.field}>
-                <span className={styles.fieldLabel}>Email Address</span>
+                <span className={styles.fieldLabel}>6-Digit Verification Code</span>
                 <div className={styles.inputWrap}>
-                  <Mail size={16} />
+                  <KeyRound size={16} aria-hidden="true" />
                   <input
-                    type="email"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
                     required
-                    placeholder="you@company.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-              </label>
-
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>Password</span>
-                <div className={styles.inputWrap}>
-                  <Lock size={16} />
-                  <input
-                    type="password"
-                    required
-                    minLength={mode === 'signup' ? 8 : undefined}
-                    placeholder={mode === 'signup' ? 'Minimum 8 characters' : 'Enter your password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    autoFocus
+                    className={styles.otpInput}
+                    placeholder="000000"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   />
                 </div>
               </label>
 
               <Button type="submit" className={styles.submitBtn} disabled={submitting}>
-                {submitting
-                  ? 'Sending OTP...'
-                  : mode === 'login'
-                    ? 'Sign In & Send OTP'
-                    : 'Create Account & Send OTP'}
+                {submitting ? 'Verifying...' : 'Verify OTP & Enter Workspace'}
               </Button>
-            </form>
-          </>
-        )}
 
-        {step === 'otp' && (
-          <form className={styles.form} onSubmit={handleVerifyOtp}>
-            {infoMessage && <div className={styles.alertInfo}>{infoMessage}</div>}
-            {error && <div className={styles.alertError}>{error}</div>}
-
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>6-Digit Gmail OTP</span>
-              <div className={styles.inputWrap}>
-                <KeyRound size={16} />
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  className={styles.otpInput}
-                  placeholder="000000"
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                />
+              <div className={styles.otpActions}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setStep('credentials');
+                    setError(null);
+                    setInfoMessage(null);
+                  }}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>Back</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => void handleResendOtp()}
+                >
+                  Resend OTP
+                </Button>
               </div>
-            </label>
-
-            <Button type="submit" className={styles.submitBtn} disabled={submitting}>
-              {submitting ? 'Verifying...' : 'Verify OTP & Enter Workspace'}
-            </Button>
-
-            <div className={styles.otpActions}>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setStep('credentials');
-                  setError(null);
-                  setInfoMessage(null);
-                }}
-              >
-                <ArrowLeft size={14} />
-                <span>Back</span>
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={submitting}
-                onClick={() => void handleResendOtp()}
-              >
-                Resend OTP
-              </Button>
-            </div>
-          </form>
-        )}
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

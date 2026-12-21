@@ -173,36 +173,56 @@ export function PayrollPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'International Payroll' }]} />
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      <div className="tab-group" role="tablist" aria-label="Payroll sections">
         {canViewAll && (
-          <Button size="sm" variant={tab === 'runs' ? 'primary' : 'secondary'} onClick={() => setTab('runs')}>
-            <DollarSign size={14} />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'runs'}
+            className={`tab-btn ${tab === 'runs' ? 'tab-btn--active' : ''}`}
+            onClick={() => setTab('runs')}
+          >
+            <DollarSign size={14} aria-hidden="true" />
             <span>Payroll Runs ({runs.length})</span>
-          </Button>
+          </button>
         )}
-        <Button size="sm" variant={tab === 'payslips' ? 'primary' : 'secondary'} onClick={() => setTab('payslips')}>
-          <FileText size={14} />
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'payslips'}
+          className={`tab-btn ${tab === 'payslips' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('payslips')}
+        >
+          <FileText size={14} aria-hidden="true" />
           <span>My Payslips ({myPayslips.length})</span>
-        </Button>
+        </button>
         {canViewAll && (
           <>
-            <Button size="sm" variant={tab === 'rules' ? 'primary' : 'secondary'} onClick={() => setTab('rules')}>
-              <Globe size={14} />
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'rules'}
+              className={`tab-btn ${tab === 'rules' ? 'tab-btn--active' : ''}`}
+              onClick={() => setTab('rules')}
+            >
+              <Globe size={14} aria-hidden="true" />
               <span>Country Rules ({rules.length})</span>
-            </Button>
-            <Button size="sm" variant={tab === 'rates' ? 'primary' : 'secondary'} onClick={() => setTab('rates')}>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'rates'}
+              className={`tab-btn ${tab === 'rates' ? 'tab-btn--active' : ''}`}
+              onClick={() => setTab('rates')}
+            >
               Exchange Rates ({rates.length})
-            </Button>
+            </button>
           </>
         )}
       </div>
 
-      {notice && (
-        <div className="card" style={{ padding: '12px 16px', borderColor: 'var(--success)', color: 'var(--success)' }}>
-          {notice}
-        </div>
-      )}
-      {error && <div className="state-box state-box--error">{error}</div>}
+      {notice && <div className="notice-banner" role="status">{notice}</div>}
+      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
 
       {tab === 'runs' && canViewAll && (
         <div className="stack-lg">

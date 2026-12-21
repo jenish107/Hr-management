@@ -143,21 +143,7 @@ export function EmployeeProfilePage() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div
-            style={{
-              width: 56,
-              height: 56,
-              borderRadius: '50%',
-              background: 'var(--primary-soft)',
-              border: '1px solid var(--border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 18,
-              fontWeight: 700,
-              color: 'var(--text)',
-            }}
-          >
+          <div className="avatar avatar--lg" aria-hidden="true" style={{ width: 56, height: 56, fontSize: 19 }}>
             {initials}
           </div>
           <div>

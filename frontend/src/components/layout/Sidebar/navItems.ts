@@ -18,99 +18,110 @@ import {
   Users,
 } from 'lucide-react';
 
+export type NavGroup = 'Overview' | 'Workforce' | 'Talent & Pay' | 'Operations' | 'Administration';
+
 export interface SidebarNavItem {
   path: string;
   label: string;
   icon: typeof LayoutDashboard;
+  group: NavGroup;
   requiredPermission?: string;
   anyOfPermissions?: string[];
 }
 
+export const SIDEBAR_NAV_GROUPS: NavGroup[] = [
+  'Overview',
+  'Workforce',
+  'Talent & Pay',
+  'Operations',
+  'Administration',
+];
+
 export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
-  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { path: '/employees', label: 'Employees', icon: Users, requiredPermission: 'employee.view' },
+  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'Overview' },
+
+  {
+    path: '/employees',
+    label: 'Employees',
+    icon: Users,
+    group: 'Workforce',
+    requiredPermission: 'employee.view',
+  },
   {
     path: '/departments',
     label: 'Departments',
     icon: Building2,
+    group: 'Workforce',
     requiredPermission: 'department.view',
   },
   {
     path: '/attendance',
     label: 'Attendance',
     icon: CalendarCheck2,
+    group: 'Workforce',
     requiredPermission: 'attendance.view',
   },
   {
     path: '/leaves',
     label: 'Leave Requests',
     icon: CalendarClock,
+    group: 'Workforce',
     requiredPermission: 'leave.view',
   },
+
   {
     path: '/payroll',
     label: 'Payroll',
     icon: DollarSign,
+    group: 'Talent & Pay',
     requiredPermission: 'employee.view',
   },
   {
     path: '/performance',
     label: 'Performance',
     icon: Target,
+    group: 'Talent & Pay',
     requiredPermission: 'performance.view',
   },
   {
     path: '/recruitment',
     label: 'Recruitment',
     icon: Briefcase,
+    group: 'Talent & Pay',
     requiredPermission: 'recruitment.manage',
   },
   {
     path: '/training',
     label: 'Training',
     icon: GraduationCap,
+    group: 'Talent & Pay',
   },
-  {
-    path: '/assets',
-    label: 'Assets',
-    icon: Laptop,
-  },
-  {
-    path: '/expenses',
-    label: 'Expenses',
-    icon: Receipt,
-  },
-  {
-    path: '/notifications',
-    label: 'Notifications',
-    icon: Bell,
-  },
-  {
-    path: '/documents',
-    label: 'Documents',
-    icon: FileText,
-  },
-  {
-    path: '/analytics',
-    label: 'HR Analytics',
-    icon: BarChart3,
-  },
+
+  { path: '/assets', label: 'Assets', icon: Laptop, group: 'Operations' },
+  { path: '/expenses', label: 'Expenses', icon: Receipt, group: 'Operations' },
+  { path: '/documents', label: 'Documents', icon: FileText, group: 'Operations' },
+  { path: '/notifications', label: 'Notifications', icon: Bell, group: 'Operations' },
+  { path: '/analytics', label: 'HR Analytics', icon: BarChart3, group: 'Operations' },
+
   {
     path: '/admin/access',
     label: 'Access Control',
     icon: Shield,
+    group: 'Administration',
     anyOfPermissions: ['user.manage', 'role.view'],
   },
   {
     path: '/audit-logs',
     label: 'Audit Logs',
     icon: FileSearch,
+    group: 'Administration',
     requiredPermission: 'audit.view',
   },
   {
     path: '/settings',
     label: 'Company Settings',
     icon: Settings,
+    group: 'Administration',
     requiredPermission: 'settings.view',
   },
 ];

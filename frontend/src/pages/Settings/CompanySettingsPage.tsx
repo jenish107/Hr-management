@@ -95,15 +95,8 @@ export function CompanySettingsPage() {
     <form className="stack-lg" onSubmit={handleSave}>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Company Settings' }]} />
 
-      {error && <div className="state-box state-box--error">{error}</div>}
-      {success && (
-        <div
-          className="card"
-          style={{ padding: '12px 16px', borderColor: 'var(--success)', color: 'var(--success)' }}
-        >
-          {success}
-        </div>
-      )}
+      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
+      {success && <div className="notice-banner" role="status">{success}</div>}
 
       <section className="card stack-md">
         <div className="card-header">

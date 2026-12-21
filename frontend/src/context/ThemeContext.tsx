@@ -6,7 +6,7 @@ const THEME_STORAGE_KEY = 'peoplepulse-theme';
 
 function getInitialTheme(): ThemeMode {
   const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === 'light' || saved === 'dark' ? saved : 'dark';
+  return saved === 'light' || saved === 'dark' ? saved : 'light';
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

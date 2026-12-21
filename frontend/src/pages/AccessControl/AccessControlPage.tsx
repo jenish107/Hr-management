@@ -114,30 +114,35 @@ export function AccessControlPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Access Control' }]} />
 
-      <div style={{ display: 'flex', gap: 10 }}>
+      <div className="tab-group" role="tablist" aria-label="Access control sections">
         {canManageUsers && (
-          <Button variant={tab === 'users' ? 'primary' : 'secondary'} onClick={() => setTab('users')}>
-            <Users size={15} />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'users'}
+            className={`tab-btn ${tab === 'users' ? 'tab-btn--active' : ''}`}
+            onClick={() => setTab('users')}
+          >
+            <Users size={15} aria-hidden="true" />
             <span>Users ({users.length})</span>
-          </Button>
+          </button>
         )}
         {canViewRoles && (
-          <Button variant={tab === 'roles' ? 'primary' : 'secondary'} onClick={() => setTab('roles')}>
-            <Shield size={15} />
-            <span>Roles & Permissions ({roles.length})</span>
-          </Button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'roles'}
+            className={`tab-btn ${tab === 'roles' ? 'tab-btn--active' : ''}`}
+            onClick={() => setTab('roles')}
+          >
+            <Shield size={15} aria-hidden="true" />
+            <span>Roles &amp; Permissions ({roles.length})</span>
+          </button>
         )}
       </div>
 
-      {error && <div className="state-box state-box--error">{error}</div>}
-      {notice && (
-        <div
-          className="card"
-          style={{ padding: '12px 16px', borderColor: 'var(--success)', color: 'var(--success)' }}
-        >
-          {notice}
-        </div>
-      )}
+      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
+      {notice && <div className="notice-banner" role="status">{notice}</div>}
 
       {loading ? (
         <div className="state-box">Loading access control...</div>

@@ -291,32 +291,58 @@ export function AttendancePage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Attendance' }]} />
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Button size="sm" variant={tab === 'my' ? 'primary' : 'secondary'} onClick={() => setTab('my')}>
-          <Clock size={14} />
+      <div className="tab-group" role="tablist" aria-label="Attendance sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'my'}
+          className={`tab-btn ${tab === 'my' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('my')}
+        >
+          <Clock size={14} aria-hidden="true" />
           <span>My Attendance</span>
-        </Button>
-        <Button size="sm" variant={tab === 'logs' ? 'primary' : 'secondary'} onClick={() => setTab('logs')}>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'logs'}
+          className={`tab-btn ${tab === 'logs' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('logs')}
+        >
           Logs &amp; Reports
-        </Button>
-        <Button size="sm" variant={tab === 'corrections' ? 'primary' : 'secondary'} onClick={() => setTab('corrections')}>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'corrections'}
+          className={`tab-btn ${tab === 'corrections' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('corrections')}
+        >
           Corrections ({corrections.filter((c) => c.status === 'Pending').length})
-        </Button>
-        <Button size="sm" variant={tab === 'shifts' ? 'primary' : 'secondary'} onClick={() => setTab('shifts')}>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'shifts'}
+          className={`tab-btn ${tab === 'shifts' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('shifts')}
+        >
           Shifts ({shifts.length})
-        </Button>
-        <Button size="sm" variant={tab === 'offices' ? 'primary' : 'secondary'} onClick={() => setTab('offices')}>
-          <MapPin size={14} />
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'offices'}
+          className={`tab-btn ${tab === 'offices' ? 'tab-btn--active' : ''}`}
+          onClick={() => setTab('offices')}
+        >
+          <MapPin size={14} aria-hidden="true" />
           <span>Offices ({offices.length})</span>
-        </Button>
+        </button>
       </div>
 
-      {notice && (
-        <div className="card" style={{ padding: '12px 16px', borderColor: 'var(--success)', color: 'var(--success)' }}>
-          {notice}
-        </div>
-      )}
-      {error && <div className="state-box state-box--error">{error}</div>}
+      {notice && <div className="notice-banner" role="status">{notice}</div>}
+      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
 
       {tab === 'my' && (
         <section className="card stack-md">
