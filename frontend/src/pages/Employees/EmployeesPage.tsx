@@ -1,0 +1,283 @@
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Button } from '../../components/common/Button';
+import { Select } from '../../components/common/Select';
+import { StatusBadge } from '../../components/common/StatusBadge';
+import { EmployeeModal } from '../../features/employees/components/EmployeeModal';
+import { useAuth } from '../../hooks/useAuth';
+import { useHrApp } from '../../hooks/useHrApp';
+import { useModal } from '../../hooks/useModal';
+import type { Employee, EmployeeStatus } from '../../types/employee.types';
+import { EMPLOYEE_STATUS_OPTIONS } from '../../utils/constants';
+import { formatCurrency } from '../../utils/formatDate';
+
+const PAGE_SIZE_OPTIONS = [
+  { value: '10', label: '10 / page' },
+  { value: '20', label: '20 / page' },
+  { value: '50', label: '50 / page' },
+  { value: '100', label: '100 / page' },
+];
+
+function buildPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+
+  const pages: (number | 'ellipsis')[] = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, current + 1);
+
+  if (start > 2) pages.push('ellipsis');
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < total - 1) pages.push('ellipsis');
+  pages.push(total);
+
+  return pages;
+}
+
+export function EmployeesPage() {
+  const { user } = useAuth();
+  const isHr = user?.role === 'HR';
+  const { employees, departments, dashboard, attendance, leaves } = useHrApp();
+  const modal = useModal();
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+
+  const pageNumbers = useMemo(
+    () => buildPageNumbers(employees.page, employees.totalPages),
+    [employees.page, employees.totalPages],
+  );
+
+  const rangeStart =
+    employees.totalCount === 0 ? 0 : (employees.page - 1) * employees.pageSize + 1;
+  const rangeEnd = Math.min(employees.totalCount, employees.page * employees.pageSize);
+
+  const openCreateModal = () => {
+    setEditingEmployee(null);
+    modal.open();
+  };
+
+  const openEditModal = (emp: Employee) => {
+    setEditingEmployee(emp);
+    modal.open();
+  };
+
+  const handleDelete = async (emp: Employee) => {
+    if (!window.confirm(`Remove ${emp.fullName} (${emp.employeeCode}) from the directory?`)) {
+      return;
+    }
+    try {
+      await employees.deleteEmployee(emp.id);
+      await Promise.all([
+        dashboard.refresh(),
+        departments.loadDepartments(),
+        attendance.loadAttendance(),
+        leaves.loadLeaves(),
+      ]);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'Unable to delete employee.');
+    }
+  };
+
+  return (
+    <div className="stack-lg">
+      <div className="toolbar card">
+        <div className="toolbar-filters">
+          <div className="input-with-icon">
+            <Search size={16} />
+            <input
+              type="text"
+              placeholder="Search name, email, code, or role..."
+              value={employees.search}
+              onChange={(e) => employees.setSearch(e.target.value)}
+            />
+          </div>
+
+          {isHr && (
+            <Select
+              className="filter-select"
+              value={employees.departmentFilter}
+              onChange={employees.setDepartmentFilter}
+              ariaLabel="Filter by department"
+              options={[
+                { value: '', label: 'All Departments' },
+                ...departments.departments.map((dept) => ({
+                  value: String(dept.id),
+                  label: dept.name,
+                  hint: dept.code,
+                })),
+              ]}
+            />
+          )}
+
+          <Select
+            className="filter-select"
+            value={employees.statusFilter}
+            onChange={(val) => employees.setStatusFilter(val as EmployeeStatus | '')}
+            ariaLabel="Filter by status"
+            options={[
+              { value: '', label: 'All Statuses' },
+              ...EMPLOYEE_STATUS_OPTIONS.map((status) => ({
+                value: status,
+                label: status === 'OnLeave' ? 'On Leave' : status,
+              })),
+            ]}
+          />
+        </div>
+
+        {isHr && (
+          <Button onClick={openCreateModal}>
+            <Plus size={16} />
+            <span>Add Employee</span>
+          </Button>
+        )}
+      </div>
+
+      {employees.error && <div className="state-box state-box--error">{employees.error}</div>}
+
+      <div className="card">
+        <div className="card-header">
+          <h2>Employee Directory</h2>
+          <span className="muted-text">
+            {employees.totalCount === 0
+              ? '0 records'
+              : `Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${employees.totalCount.toLocaleString()}`}
+          </span>
+        </div>
+
+        {employees.loading && employees.employees.length === 0 ? (
+          <div className="state-box">Loading employees...</div>
+        ) : employees.employees.length === 0 ? (
+          <div className="state-box">No employees match the current filters.</div>
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Employee</th>
+                    <th>Role &amp; Location</th>
+                    {isHr && <th>Department</th>}
+                    <th>Salary</th>
+                    <th>Status</th>
+                    {isHr && <th className="text-right">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {employees.employees.map((emp) => (
+                    <tr key={emp.id}>
+                      <td><code>{emp.employeeCode}</code></td>
+                      <td>
+                        <div className="row-title">{emp.fullName}</div>
+                        <div className="muted-text">{emp.email}</div>
+                      </td>
+                      <td>
+                        <div>{emp.jobTitle}</div>
+                        <div className="muted-text">{emp.location}</div>
+                      </td>
+                      {isHr && <td>{emp.departmentName}</td>}
+                      <td>{formatCurrency(emp.salary)}</td>
+                      <td><StatusBadge status={emp.status} /></td>
+                      {isHr && (
+                        <td className="text-right">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Edit employee"
+                              onClick={() => openEditModal(emp)}
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn--danger"
+                              title="Delete employee"
+                              onClick={() => void handleDelete(emp)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="pagination-bar">
+              <div className="pagination-size">
+                <span>Rows:</span>
+                <Select
+                  className="page-size-select"
+                  value={String(employees.pageSize)}
+                  onChange={(val) => employees.setPageSize(Number(val))}
+                  ariaLabel="Rows per page"
+                  options={PAGE_SIZE_OPTIONS}
+                />
+              </div>
+
+              <div className="pagination-controls" aria-label="Employee pagination">
+                <button
+                  type="button"
+                  className="page-btn"
+                  disabled={employees.page <= 1}
+                  onClick={() => employees.setPage(employees.page - 1)}
+                  aria-label="Previous page"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+
+                {pageNumbers.map((item, idx) =>
+                  item === 'ellipsis' ? (
+                    <span key={`ellipsis-${idx}`} className="page-ellipsis">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`page-btn ${employees.page === item ? 'page-btn--active' : ''}`}
+                      onClick={() => employees.setPage(item)}
+                      aria-current={employees.page === item ? 'page' : undefined}
+                    >
+                      {item}
+                    </button>
+                  ),
+                )}
+
+                <button
+                  type="button"
+                  className="page-btn"
+                  disabled={employees.page >= employees.totalPages}
+                  onClick={() => employees.setPage(employees.page + 1)}
+                  aria-label="Next page"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      {isHr && modal.isOpen && (
+        <EmployeeModal
+          employee={editingEmployee}
+          departments={departments.departments}
+          isClosing={modal.isClosing}
+          onClose={modal.close}
+          onSave={async (form) => {
+            if (editingEmployee) {
+              await employees.updateEmployee(editingEmployee.id, form);
+            } else {
+              await employees.createEmployee(form);
+            }
+            await Promise.all([dashboard.refresh(), departments.loadDepartments()]);
+          }}
+        />
+      )}
+    </div>
+  );
+}

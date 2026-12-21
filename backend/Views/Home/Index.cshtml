@@ -1,0 +1,60 @@
+@model HrManagement.Backend.Models.DashboardSummary
+@{
+    ViewData["Title"] = "HR Management System - MVC Backend";
+}
+
+<div class="py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h2 mb-1">HR Management System API &amp; MVC Portal</h1>
+            <p class="text-muted mb-0">ASP.NET Core MVC Backend (.NET 11)</p>
+        </div>
+        <span class="badge bg-success fs-6">Backend Running</span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="text-muted small">Total Employees</div>
+                    <div class="fs-3 fw-bold">@Model.TotalEmployees</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="text-muted small">Departments</div>
+                    <div class="fs-3 fw-bold">@Model.TotalDepartments</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="text-muted small">Present Today</div>
+                    <div class="fs-3 fw-bold">@Model.TodayPresentCount</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="text-muted small">Pending Leave Requests</div>
+                    <div class="fs-3 fw-bold">@Model.PendingLeaveRequests</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-header fw-semibold">REST API Endpoints</div>
+        <div class="list-group list-group-flush">
+            <a class="list-group-item list-group-item-action" href="/api/dashboard"><code>GET /api/dashboard</code> — Executive KPIs &amp; summaries</a>
+            <a class="list-group-item list-group-item-action" href="/api/employees"><code>GET/POST/PUT/DELETE /api/employees</code> — Employee directory</a>
+            <a class="list-group-item list-group-item-action" href="/api/departments"><code>GET/POST/PUT/DELETE /api/departments</code> — Department management</a>
+            <a class="list-group-item list-group-item-action" href="/api/attendance"><code>GET/POST/DELETE /api/attendance</code> — Attendance tracking</a>
+            <a class="list-group-item list-group-item-action" href="/api/leaves"><code>GET/POST/PATCH /api/leaves</code> — Leave workflow</a>
+        </div>
+    </div>
+</div>

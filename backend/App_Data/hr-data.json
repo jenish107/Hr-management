@@ -1,0 +1,215 @@
+{
+  "Departments": [
+    {
+      "Id": 1,
+      "Name": "Engineering",
+      "Code": "ENG",
+      "Description": "Platform architecture, product engineering, and QA.",
+      "ManagerName": "Aarav Patel",
+      "AnnualBudget": 1250000
+    },
+    {
+      "Id": 2,
+      "Name": "People Operations",
+      "Code": "HR",
+      "Description": "Talent acquisition, employee relations, and payroll.",
+      "ManagerName": "Maya Nair",
+      "AnnualBudget": 420000
+    },
+    {
+      "Id": 3,
+      "Name": "Product \u0026 Design",
+      "Code": "PRD",
+      "Description": "Product strategy, UX research, and interface design.",
+      "ManagerName": "Liam Chen",
+      "AnnualBudget": 680000
+    },
+    {
+      "Id": 4,
+      "Name": "Finance \u0026 Legal",
+      "Code": "FIN",
+      "Description": "Accounting, compliance, and corporate governance.",
+      "ManagerName": "Sofia Rossi",
+      "AnnualBudget": 510000
+    },
+    {
+      "Id": 5,
+      "Name": "Sales \u0026 Growth",
+      "Code": "SLS",
+      "Description": "Enterprise sales, partnerships, and customer success.",
+      "ManagerName": "Noah Brooks",
+      "AnnualBudget": 790000
+    }
+  ],
+  "Employees": [
+    {
+      "Id": 1,
+      "EmployeeCode": "EMP-0001",
+      "FirstName": "Aarav",
+      "LastName": "Patel",
+      "Email": "aarav.patel@company.io",
+      "Phone": "\u002B1 (555) 204-8810",
+      "JobTitle": "VP of Engineering",
+      "DepartmentId": 1,
+      "Location": "San Francisco",
+      "HireDate": "2024-09-08",
+      "Salary": 175000,
+      "Status": "Active"
+    },
+    {
+      "Id": 2,
+      "EmployeeCode": "EMP-0002",
+      "FirstName": "Maya",
+      "LastName": "Nair",
+      "Email": "maya.nair@company.io",
+      "Phone": "\u002B1 (555) 204-8811",
+      "JobTitle": "Head of People Operations",
+      "DepartmentId": 2,
+      "Location": "New York",
+      "HireDate": "2025-03-07",
+      "Salary": 132000,
+      "Status": "Active"
+    },
+    {
+      "Id": 3,
+      "EmployeeCode": "EMP-0003",
+      "FirstName": "Liam",
+      "LastName": "Chen",
+      "Email": "liam.chen@company.io",
+      "Phone": "\u002B1 (555) 204-8812",
+      "JobTitle": "Lead Product Designer",
+      "DepartmentId": 3,
+      "Location": "Remote",
+      "HireDate": "2025-08-04",
+      "Salary": 142000,
+      "Status": "Active"
+    },
+    {
+      "Id": 4,
+      "EmployeeCode": "EMP-0004",
+      "FirstName": "Sofia",
+      "LastName": "Rossi",
+      "Email": "sofia.rossi@company.io",
+      "Phone": "\u002B1 (555) 204-8813",
+      "JobTitle": "Finance Controller",
+      "DepartmentId": 4,
+      "Location": "Chicago",
+      "HireDate": "2025-11-27",
+      "Salary": 128000,
+      "Status": "Active"
+    },
+    {
+      "Id": 5,
+      "EmployeeCode": "EMP-0005",
+      "FirstName": "Noah",
+      "LastName": "Brooks",
+      "Email": "noah.brooks@company.io",
+      "Phone": "\u002B1 (555) 204-8814",
+      "JobTitle": "Account Executive",
+      "DepartmentId": 5,
+      "Location": "Austin",
+      "HireDate": "2026-05-11",
+      "Salary": 115000,
+      "Status": "OnLeave"
+    },
+    {
+      "Id": 6,
+      "EmployeeCode": "EMP-0006",
+      "FirstName": "Elena",
+      "LastName": "Kovacs",
+      "Email": "elena.kovacs@company.io",
+      "Phone": "\u002B1 (555) 204-8815",
+      "JobTitle": "Senior Full-Stack Engineer",
+      "DepartmentId": 1,
+      "Location": "Remote",
+      "HireDate": "2026-10-23",
+      "Salary": 148000,
+      "Status": "Probation"
+    }
+  ],
+  "AttendanceRecords": [
+    {
+      "Id": 1,
+      "EmployeeId": 1,
+      "Date": "2026-12-07",
+      "CheckInTime": "08:55",
+      "CheckOutTime": "17:30",
+      "Status": "Present",
+      "Notes": "On site"
+    },
+    {
+      "Id": 2,
+      "EmployeeId": 2,
+      "Date": "2026-12-07",
+      "CheckInTime": "09:02",
+      "CheckOutTime": "17:45",
+      "Status": "Present",
+      "Notes": "HR onboarding review"
+    },
+    {
+      "Id": 3,
+      "EmployeeId": 3,
+      "Date": "2026-12-07",
+      "CheckInTime": "09:10",
+      "CheckOutTime": null,
+      "Status": "Remote",
+      "Notes": "Design sprint"
+    },
+    {
+      "Id": 4,
+      "EmployeeId": 4,
+      "Date": "2026-12-07",
+      "CheckInTime": "09:28",
+      "CheckOutTime": null,
+      "Status": "Late",
+      "Notes": "Transit delay"
+    },
+    {
+      "Id": 5,
+      "EmployeeId": 6,
+      "Date": "2026-12-07",
+      "CheckInTime": "09:00",
+      "CheckOutTime": "17:30",
+      "Status": "Present",
+      "Notes": ""
+    }
+  ],
+  "LeaveRequests": [
+    {
+      "Id": 1,
+      "EmployeeId": 5,
+      "LeaveType": "Annual",
+      "StartDate": "2026-12-06",
+      "EndDate": "2026-12-10",
+      "Reason": "Family vacation",
+      "Status": "Approved",
+      "ReviewedBy": "Maya Nair",
+      "ReviewerNote": "Enjoy your trip!",
+      "CreatedAtUtc": "2026-12-03T15:51:43.6439728Z"
+    },
+    {
+      "Id": 2,
+      "EmployeeId": 3,
+      "LeaveType": "Personal",
+      "StartDate": "2026-12-12",
+      "EndDate": "2026-12-13",
+      "Reason": "Moving to new apartment",
+      "Status": "Approved",
+      "ReviewedBy": "HR Admin",
+      "ReviewerNote": "Approved by HR",
+      "CreatedAtUtc": "2026-12-06T21:51:43.6440249Z"
+    },
+    {
+      "Id": 3,
+      "EmployeeId": 6,
+      "LeaveType": "Sick",
+      "StartDate": "2026-12-09",
+      "EndDate": "2026-12-09",
+      "Reason": "Dental appointment",
+      "Status": "Rejected",
+      "ReviewedBy": "HR Admin",
+      "ReviewerNote": "Declined by HR",
+      "CreatedAtUtc": "2026-12-07T09:51:43.6440262Z"
+    }
+  ]
+}
