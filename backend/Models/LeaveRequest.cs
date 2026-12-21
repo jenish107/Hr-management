@@ -39,6 +39,14 @@ public class LeaveRequest
 
     public LeaveStatus Status { get; set; } = LeaveStatus.Pending;
 
+    public int? LeaveTypeId { get; set; }
+    public bool IsHalfDay { get; set; }
+    public string? HalfDaySession { get; set; }
+    public decimal? CalculatedDays { get; set; }
+    public string? SupportingDocumentUrl { get; set; }
+    public int? ApprovalInstanceId { get; set; }
+    public DateTime? CancelledAtUtc { get; set; }
+
     [StringLength(120)]
     public string? ReviewedBy { get; set; }
 

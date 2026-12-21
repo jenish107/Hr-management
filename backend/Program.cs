@@ -18,6 +18,9 @@ builder.Services.Configure<GmailSmtpSettings>(builder.Configuration.GetSection("
 builder.Services.Configure<AuthSettings>(builder.Configuration.GetSection("Auth"));
 
 builder.Services.AddSingleton<HrDataStore>();
+builder.Services.AddSingleton<AttendanceService>();
+builder.Services.AddSingleton<ApprovalWorkflowService>();
+builder.Services.AddSingleton<LeaveManagementService>();
 builder.Services.AddSingleton<EmailOtpService>();
 builder.Services.AddSingleton<TokenService>();
 
