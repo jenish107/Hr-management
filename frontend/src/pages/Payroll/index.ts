@@ -1,0 +1,2 @@
+export { PayrollPage } from './PayrollPage';
+

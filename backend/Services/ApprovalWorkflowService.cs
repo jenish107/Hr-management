@@ -244,6 +244,14 @@ public sealed class ApprovalWorkflowService
             return (null, "No active workflow step found.", 400);
         }
 
+        // Check duplicate approval across any already-completed step BEFORE role check so
+        // an approver re-submitting on an already-approved item receives HTTP 409 Conflict.
+        if (action == ApprovalActionType.Approved &&
+            instance.StepSnapshots.Any(s => s.ApprovedByUserIds.Contains(actorUserId)))
+        {
+            return (null, "You have already approved a step on this approval instance.", 409);
+        }
+
         if (currentStep.ApprovedByUserIds.Contains(actorUserId))
         {
             return (null, "You have already acted on this approval step.", 409);

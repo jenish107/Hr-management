@@ -2,6 +2,7 @@ import {
   Building2,
   CalendarCheck2,
   CalendarClock,
+  DollarSign,
   FileSearch,
   LayoutDashboard,
   Settings,
@@ -37,6 +38,12 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     label: 'Leave Requests',
     icon: CalendarClock,
     requiredPermission: 'leave.view',
+  },
+  {
+    path: '/payroll',
+    label: 'Payroll',
+    icon: DollarSign,
+    requiredPermission: 'employee.view',
   },
   {
     path: '/admin/access',

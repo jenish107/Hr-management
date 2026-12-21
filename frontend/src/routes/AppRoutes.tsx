@@ -11,6 +11,7 @@ import { EmployeeProfilePage, EmployeesPage } from '../pages/Employees';
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
 import { NotFoundPage } from '../pages/NotFound';
+import { PayrollPage } from '../pages/Payroll';
 import { CompanySettingsPage } from '../pages/Settings';
 import { ProtectedRoute } from './ProtectedRoute';
 
@@ -75,6 +76,14 @@ export function AppRoutes() {
           element={
             <ProtectedRoute requiredPermission="leave.view">
               <LeavesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/payroll"
+          element={
+            <ProtectedRoute requiredPermission="employee.view">
+              <PayrollPage />
             </ProtectedRoute>
           }
         />

@@ -21,6 +21,7 @@ builder.Services.AddSingleton<HrDataStore>();
 builder.Services.AddSingleton<AttendanceService>();
 builder.Services.AddSingleton<ApprovalWorkflowService>();
 builder.Services.AddSingleton<LeaveManagementService>();
+builder.Services.AddSingleton<PayrollService>();
 builder.Services.AddSingleton<EmailOtpService>();
 builder.Services.AddSingleton<TokenService>();
 
