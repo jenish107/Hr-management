@@ -8,6 +8,16 @@ import { AuditLogsPage } from '../pages/AuditLogs';
 import { DashboardPage } from '../pages/Dashboard';
 import { DepartmentsPage } from '../pages/Departments';
 import { EmployeeProfilePage, EmployeesPage } from '../pages/Employees';
+import {
+  AnalyticsPage,
+  AssetsPage,
+  DocumentsPage,
+  ExpensesPage,
+  NotificationsPage,
+  PerformancePage,
+  RecruitmentPage,
+  TrainingPage,
+} from '../pages/Enterprise';
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
 import { NotFoundPage } from '../pages/NotFound';
@@ -87,6 +97,28 @@ export function AppRoutes() {
             </ProtectedRoute>
           }
         />
+        <Route
+          path="/performance"
+          element={
+            <ProtectedRoute requiredPermission="performance.view">
+              <PerformancePage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/recruitment"
+          element={
+            <ProtectedRoute requiredPermission="recruitment.manage">
+              <RecruitmentPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/training" element={<TrainingPage />} />
+        <Route path="/assets" element={<AssetsPage />} />
+        <Route path="/expenses" element={<ExpensesPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/documents" element={<DocumentsPage />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
         <Route
           path="/admin/access"
           element={

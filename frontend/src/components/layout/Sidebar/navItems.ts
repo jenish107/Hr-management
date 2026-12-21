@@ -1,12 +1,20 @@
 import {
+  BarChart3,
+  Bell,
+  Briefcase,
   Building2,
   CalendarCheck2,
   CalendarClock,
   DollarSign,
   FileSearch,
+  FileText,
+  GraduationCap,
+  Laptop,
   LayoutDashboard,
+  Receipt,
   Settings,
   Shield,
+  Target,
   Users,
 } from 'lucide-react';
 
@@ -44,6 +52,48 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     label: 'Payroll',
     icon: DollarSign,
     requiredPermission: 'employee.view',
+  },
+  {
+    path: '/performance',
+    label: 'Performance',
+    icon: Target,
+    requiredPermission: 'performance.view',
+  },
+  {
+    path: '/recruitment',
+    label: 'Recruitment',
+    icon: Briefcase,
+    requiredPermission: 'recruitment.manage',
+  },
+  {
+    path: '/training',
+    label: 'Training',
+    icon: GraduationCap,
+  },
+  {
+    path: '/assets',
+    label: 'Assets',
+    icon: Laptop,
+  },
+  {
+    path: '/expenses',
+    label: 'Expenses',
+    icon: Receipt,
+  },
+  {
+    path: '/notifications',
+    label: 'Notifications',
+    icon: Bell,
+  },
+  {
+    path: '/documents',
+    label: 'Documents',
+    icon: FileText,
+  },
+  {
+    path: '/analytics',
+    label: 'HR Analytics',
+    icon: BarChart3,
   },
   {
     path: '/admin/access',
