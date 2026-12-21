@@ -1271,6 +1271,20 @@ public class HrDataStore
 
     public int AllocateNextId(string sequenceName) => GetNextSequence(sequenceName);
 
+    public int AllocateIdBlock(string sequenceName, int count)
+    {
+        if (count <= 0) return 0;
+        var filter = Builders<SequenceCounter>.Filter.Eq(c => c.Name, sequenceName);
+        var update = Builders<SequenceCounter>.Update.Inc(c => c.Value, count);
+        var options = new FindOneAndUpdateOptions<SequenceCounter>
+        {
+            IsUpsert = true,
+            ReturnDocument = ReturnDocument.After
+        };
+        var counter = _counters.FindOneAndUpdate(filter, update, options);
+        return counter.Value - count + 1; // First ID in reserved block
+    }
+
     private int GetNextSequence(string sequenceName)
     {
         var filter = Builders<SequenceCounter>.Filter.Eq(c => c.Name, sequenceName);

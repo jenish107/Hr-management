@@ -264,18 +264,46 @@ public sealed class PayrollService
             CreatedAtUtc = DateTime.UtcNow
         };
 
-        var itemsToInsert = new List<PayrollItem>();
+        // Batch-load all reference data once to avoid N+1 MongoDB round-trips per employee.
+        var allRules = _rules.Find(r => r.IsActive && r.EffectiveDate <= periodEnd)
+            .SortByDescending(r => r.EffectiveDate)
+            .ToList();
+        var defaultRule = allRules.FirstOrDefault();
+
+        var activeStructuresByEmp = _structures.Find(s => s.IsActive)
+            .ToList()
+            .GroupBy(s => s.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.EffectiveDate).First());
+
+        var otByEmp = _attendance.Find(a => a.Date >= periodStart && a.Date <= periodEnd && a.OvertimeMinutes > 0)
+            .ToList()
+            .GroupBy(a => a.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.Sum(a => a.OvertimeMinutes));
+
+        var unpaidLeavesByEmp = _leaves.Find(l =>
+                l.LeaveType == LeaveType.Unpaid &&
+                l.Status == LeaveStatus.Approved &&
+                l.StartDate <= periodEnd &&
+                l.EndDate >= periodStart)
+            .ToList()
+            .GroupBy(l => l.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var allRates = _rates.Find(r => r.EffectiveDate <= periodEnd)
+            .SortByDescending(r => r.EffectiveDate)
+            .ToList();
+
+        var firstItemId = _store.AllocateIdBlock("payroll_items", activeEmployees.Count);
+        var itemsToInsert = new List<PayrollItem>(activeEmployees.Count);
         decimal totalGrossBase = 0m, totalNetBase = 0m, totalTaxBase = 0m;
 
-        foreach (var emp in activeEmployees)
+        for (var i = 0; i < activeEmployees.Count; i++)
         {
+            var emp = activeEmployees[i];
             var country = string.IsNullOrWhiteSpace(emp.Country) ? "United States" : emp.Country;
-            var rule = _rules.Find(r => r.Country == country && r.IsActive && r.EffectiveDate <= periodEnd)
-                .SortByDescending(r => r.EffectiveDate)
-                .FirstOrDefault()
-                ?? _rules.Find(r => r.IsActive).FirstOrDefault();
+            var rule = allRules.FirstOrDefault(r => r.Country == country) ?? defaultRule;
 
-            var structure = _structures.Find(s => s.EmployeeId == emp.Id && s.IsActive).FirstOrDefault();
+            activeStructuresByEmp.TryGetValue(emp.Id, out var structure);
             var currency = structure?.Currency ?? rule?.Currency ?? (string.IsNullOrWhiteSpace(emp.PayrollCurrency) ? baseCurrency : emp.PayrollCurrency);
             var baseMonthly = structure is not null ? structure.BaseSalaryMonthly : RoundMoney(emp.Salary / 12m);
 
@@ -294,28 +322,24 @@ public sealed class PayrollService
                 }
             }
 
-            // Attendance overtime integration
-            var empAtt = _attendance.Find(a => a.EmployeeId == emp.Id && a.Date >= periodStart && a.Date <= periodEnd).ToList();
-            var overtimeMin = empAtt.Sum(a => a.OvertimeMinutes);
+            // Attendance overtime integration (from batch map)
+            otByEmp.TryGetValue(emp.Id, out var overtimeMin);
             var workDays = rule?.StandardWorkingDaysPerMonth > 0 ? rule.StandardWorkingDaysPerMonth : 22;
             var hrsPerDay = rule?.StandardHoursPerDay > 0 ? rule.StandardHoursPerDay : 8;
             var hourlyRate = baseMonthly / (workDays * hrsPerDay);
             var overtimeMultiplier = rule?.OvertimeMultiplier ?? 1.5m;
             var overtimePay = RoundMoney((overtimeMin / 60m) * hourlyRate * overtimeMultiplier);
 
-            // Unpaid leave integration
-            var unpaidLeaves = _leaves.Find(l =>
-                l.EmployeeId == emp.Id &&
-                l.LeaveType == LeaveType.Unpaid &&
-                l.Status == LeaveStatus.Approved &&
-                l.StartDate <= periodEnd &&
-                l.EndDate >= periodStart).ToList();
+            // Unpaid leave integration (from batch map)
             decimal unpaidDays = 0m;
-            foreach (var ul in unpaidLeaves)
+            if (unpaidLeavesByEmp.TryGetValue(emp.Id, out var empUnpaidLeaves))
             {
-                var s = ul.StartDate < periodStart ? periodStart : ul.StartDate;
-                var e = ul.EndDate > periodEnd ? periodEnd : ul.EndDate;
-                unpaidDays += ul.IsHalfDay ? 0.5m : Math.Max(1, e.DayNumber - s.DayNumber + 1);
+                foreach (var ul in empUnpaidLeaves)
+                {
+                    var s = ul.StartDate < periodStart ? periodStart : ul.StartDate;
+                    var e = ul.EndDate > periodEnd ? periodEnd : ul.EndDate;
+                    unpaidDays += ul.IsHalfDay ? 0.5m : Math.Max(1, e.DayNumber - s.DayNumber + 1);
+                }
             }
             var dailyRate = baseMonthly / workDays;
             var unpaidDeduction = RoundMoney(unpaidDays * dailyRate);
@@ -328,7 +352,25 @@ public sealed class PayrollService
             var totalDeductions = RoundMoney(tax + empContrib + otherDeductions);
             var net = RoundMoney(Math.Max(0m, gross - totalDeductions));
 
-            var (fxRate, fxDate, fxSource) = ResolveExchangeRate(currency, baseCurrency, periodEnd);
+            var fromCurr = currency.Trim().ToUpperInvariant();
+            decimal fxRate = 1.0m;
+            var fxDate = periodEnd;
+            var fxSource = "Identity";
+            if (fromCurr != baseCurrency)
+            {
+                var matchedRate = allRates.FirstOrDefault(r => r.FromCurrency == fromCurr && r.ToCurrency == baseCurrency);
+                if (matchedRate is not null)
+                {
+                    fxRate = matchedRate.Rate;
+                    fxDate = matchedRate.EffectiveDate;
+                    fxSource = matchedRate.Source;
+                }
+                else
+                {
+                    fxSource = "Fallback-MissingRate";
+                }
+            }
+
             var grossBase = RoundMoney(gross * fxRate);
             var netBase = RoundMoney(net * fxRate);
             var taxBase = RoundMoney(tax * fxRate);
@@ -339,7 +381,7 @@ public sealed class PayrollService
 
             itemsToInsert.Add(new PayrollItem
             {
-                Id = _store.AllocateNextId("payroll_items"),
+                Id = firstItemId + i,
                 PayrollRunId = run.Id,
                 EmployeeId = emp.Id,
                 EmployeeCode = emp.EmployeeCode,
