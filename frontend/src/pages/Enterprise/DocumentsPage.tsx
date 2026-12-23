@@ -3,17 +3,23 @@ import { useEffect, useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
+import { FileUpload } from '../../components/common/FileUpload';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { env } from '../../config/env';
 import { api, getStoredToken } from '../../services/api';
 
 interface DocItem { id: number; title: string; category: string; originalFileName: string; sizeBytes: number; isVerified: boolean; uploadedAtUtc: string; }
 
+const ACCEPTED_DOCUMENT_TYPES = '.pdf,.doc,.docx,.png,.jpg,.jpeg,.txt,.csv,.xlsx';
+const MAX_DOCUMENT_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export function DocumentsPage() {
   const [docs, setDocs] = useState<DocItem[]>([]);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Policy');
   const [file, setFile] = useState<File | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -24,27 +30,36 @@ export function DocumentsPage() {
 
   const handleUpload = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!file) return;
-    setError(null);
-    const form = new FormData();
-    form.append('file', file);
-    form.append('title', title.trim());
-    form.append('category', category);
-    const token = getStoredToken();
-    const res = await fetch(`${env.apiBaseUrl}/api/documents/upload`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: form,
-    });
-    if (!res.ok) {
-      const payload = (await res.json().catch(() => ({}))) as { message?: string };
-      setError(payload.message ?? 'Upload failed.');
+    if (!file) {
+      setFileError('Please choose a file to upload.');
       return;
     }
-    const created = (await res.json()) as DocItem;
-    setDocs((prev) => [created, ...prev]);
-    setTitle('');
-    setFile(null);
+    setError(null);
+    setFileError(null);
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('title', title.trim());
+      form.append('category', category);
+      const token = getStoredToken();
+      const res = await fetch(`${env.apiBaseUrl}/api/documents/upload`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: form,
+      });
+      if (!res.ok) {
+        const payload = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(payload.message ?? 'Upload failed.');
+        return;
+      }
+      const created = (await res.json()) as DocItem;
+      setDocs((prev) => [created, ...prev]);
+      setTitle('');
+      setFile(null);
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleDownload = async (doc: DocItem) => {
@@ -73,10 +88,31 @@ export function DocumentsPage() {
         <form className="form-grid" onSubmit={handleUpload}>
           <label><span>Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Employee Handbook" /></label>
           <label><span>Category</span><input value={category} onChange={(e) => setCategory(e.target.value)} /></label>
-          <label className="form-full"><span>File (PDF, DOCX, PNG, JPG, CSV, XLSX · max 10 MB) *</span>
-            <input type="file" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
-          <div className="form-actions"><Button type="submit"><Upload size={14} /><span>Upload Securely</span></Button></div>
+          <div className="form-full">
+            <span className="field-label" style={{ display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              File *
+            </span>
+            <FileUpload
+              value={file}
+              onChange={(nextFile) => {
+                setFile(nextFile);
+                if (nextFile) setFileError(null);
+              }}
+              accept={ACCEPTED_DOCUMENT_TYPES}
+              maxSizeBytes={MAX_DOCUMENT_SIZE_BYTES}
+              hint="Supported HR documents and images · max 10 MB"
+              error={fileError}
+              onError={setFileError}
+              disabled={uploading}
+              required
+            />
+          </div>
+          <div className="form-actions">
+            <Button type="submit" disabled={uploading || !file}>
+              <Upload size={14} />
+              <span>{uploading ? 'Uploading...' : 'Upload Securely'}</span>
+            </Button>
+          </div>
         </form>
       </section>
       <section className="card">
