@@ -80,13 +80,17 @@ async function tryRefreshAccessToken(): Promise<string | null> {
 
 async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const token = getStoredToken();
+  const { headers: customHeaders, body, ...rest } = init ?? {};
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+
   const response = await fetch(`${env.apiBaseUrl}${path}`, {
+    ...rest,
+    body,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
+      ...(customHeaders ?? {}),
     },
-    ...init,
   });
 
   if (
@@ -123,13 +127,23 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
   return (await response.json()) as T;
 }
 
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>(path, { method: 'GET' }),
-  post: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
-  put: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
-  patch: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'PATCH', body: JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+  get: <T>(path: string, options?: RequestOptions) =>
+    request<T>(path, { method: 'GET', signal: options?.signal }),
+  post: <T>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>(path, {
+      method: 'POST',
+      body: typeof FormData !== 'undefined' && body instanceof FormData ? body : JSON.stringify(body),
+      signal: options?.signal,
+    }),
+  put: <T>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>(path, { method: 'PUT', body: JSON.stringify(body), signal: options?.signal }),
+  patch: <T>(path: string, body: unknown, options?: RequestOptions) =>
+    request<T>(path, { method: 'PATCH', body: JSON.stringify(body), signal: options?.signal }),
+  delete: <T>(path: string, options?: RequestOptions) =>
+    request<T>(path, { method: 'DELETE', signal: options?.signal }),
 };

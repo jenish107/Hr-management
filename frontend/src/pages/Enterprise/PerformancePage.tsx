@@ -1,42 +1,67 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Target } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
-import { api } from '../../services/api';
-
-interface Goal { id: number; employeeId: number; title: string; period: string; progressPercent: number; status: string; }
-interface Review { id: number; employeeName: string; cycle: string; rating: number; managerFeedback: string; status: string; }
+import { enterpriseService, type GoalItem } from '../../services/enterpriseService';
 
 export function PerformancePage() {
   const { user } = useAuth();
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [period, setPeriod] = useState('Q1 2026');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      api.get<Goal[]>('/api/performance/goals').catch(() => []),
-      api.get<Review[]>('/api/performance/reviews').catch(() => []),
-    ]).then(([g, r]) => { if (active) { setGoals(g); setReviews(r); } });
-    return () => { active = false; };
-  }, []);
+  const goalsQuery = useQuery({
+    queryKey: queryKeys.performance.goals,
+    queryFn: ({ signal }) => enterpriseService.getGoals(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  const handleAddGoal = async (e: SubmitEvent<HTMLFormElement>) => {
+  const reviewsQuery = useQuery({
+    queryKey: queryKeys.performance.reviews,
+    queryFn: ({ signal }) => enterpriseService.getReviews(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
+
+  const goals = goalsQuery.data ?? [];
+  const reviews = reviewsQuery.data ?? [];
+
+  const createGoalMutation = useMutation({
+    mutationFn: (payload: {
+      employeeId: number;
+      title: string;
+      period: string;
+      progressPercent: number;
+      status: string;
+    }) => enterpriseService.createGoal(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData<GoalItem[]>(queryKeys.performance.goals, (prev) => [
+        created,
+        ...(prev ?? []),
+      ]);
+      setTitle('');
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Unable to create goal.');
+    },
+  });
+
+  const handleAddGoal = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
-    try {
-      const created = await api.post<Goal>('/api/performance/goals', {
-        employeeId: user?.employeeId ?? 1, title: title.trim(), period, progressPercent: 0, status: 'InProgress',
-      });
-      setGoals((prev) => [created, ...prev]);
-      setTitle('');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to create goal.'); }
+    createGoalMutation.mutate({
+      employeeId: user?.employeeId ?? 1,
+      title: title.trim(),
+      period,
+      progressPercent: 0,
+      status: 'InProgress',
+    });
   };
 
   return (
@@ -48,7 +73,7 @@ export function PerformancePage() {
         <form className="form-grid" onSubmit={handleAddGoal}>
           <label><span>Goal Title *</span><input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Ship v2 API" /></label>
           <label><span>Period</span><input value={period} onChange={(e) => setPeriod(e.target.value)} /></label>
-          <div className="form-actions"><Button type="submit">Add Goal</Button></div>
+          <div className="form-actions"><Button type="submit" disabled={createGoalMutation.isPending}>Add Goal</Button></div>
         </form>
       </section>
       <section className="card">
@@ -64,4 +89,3 @@ export function PerformancePage() {
     </div>
   );
 }
-

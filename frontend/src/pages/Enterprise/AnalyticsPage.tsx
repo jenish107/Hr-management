@@ -1,45 +1,21 @@
+import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Briefcase, DollarSign, GraduationCap, Laptop, Receipt, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { StatCard } from '../../components/common/StatCard';
-import { api } from '../../services/api';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
+import { enterpriseService } from '../../services/enterpriseService';
 import { formatCurrency } from '../../utils/formatDate';
 
-interface AnalyticsData {
-  totalEmployees: number;
-  activeEmployees: number;
-  onLeaveEmployees: number;
-  probationEmployees: number;
-  totalDepartments: number;
-  todayPresentCount: number;
-  pendingLeavesCount: number;
-  approvedLeavesCount: number;
-  totalAnnualPayroll: number | null;
-  openJobsCount: number;
-  totalCandidatesCount: number;
-  trainingProgramsCount: number;
-  completedTrainingsCount: number;
-  totalAssetsCount: number;
-  assignedAssetsCount: number;
-  pendingExpensesCount: number;
-  approvedExpensesTotal: number;
-  departmentDistribution: { departmentId: number; departmentName: string; code: string; employeeCount: number }[];
-  recruitmentPipeline: Record<string, number>;
-}
-
 export function AnalyticsPage() {
-  const [data, setData] = useState<AnalyticsData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const query = useQuery({
+    queryKey: queryKeys.overview,
+    queryFn: ({ signal }) => enterpriseService.getAnalyticsOverview(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  useEffect(() => {
-    let active = true;
-    api.get<AnalyticsData>('/api/analytics/overview')
-      .then((d) => { if (active) setData(d); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
-
-  if (loading || !data) return <div className="state-box">Loading HR analytics...</div>;
+  const data = query.data;
+  if (query.isPending || !data) return <div className="state-box">Loading HR analytics...</div>;
   const maxDept = Math.max(1, ...data.departmentDistribution.map((d) => d.employeeCount));
 
   return (
@@ -70,4 +46,3 @@ export function AnalyticsPage() {
     </div>
   );
 }
-

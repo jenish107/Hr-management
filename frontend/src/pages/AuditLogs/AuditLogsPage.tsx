@@ -1,11 +1,15 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Pagination } from '../../components/common/Pagination';
 import { Select } from '../../components/common/Select';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
-import type { PagedAuditLogsResult } from '../../features/admin/types';
+
+const PAGE_SIZE = 20;
 
 const MODULE_OPTIONS = [
   { value: '', label: 'All Modules' },
@@ -21,34 +25,28 @@ const MODULE_OPTIONS = [
 export function AuditLogsPage() {
   const [moduleFilter, setModuleFilter] = useState('');
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<PagedAuditLogsResult | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    adminService
-      .getAuditLogs({
-        module: moduleFilter || undefined,
-        page,
-        pageSize: 20,
-      })
-      .then((result) => {
-        if (!active) return;
-        setData(result);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load audit logs.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [moduleFilter, page]);
+  const query = useQuery({
+    queryKey: queryKeys.auditLogs.list({
+      module: moduleFilter || undefined,
+      page,
+      pageSize: PAGE_SIZE,
+    }),
+    queryFn: ({ signal }) =>
+      adminService.getAuditLogs(
+        {
+          module: moduleFilter || undefined,
+          page,
+          pageSize: PAGE_SIZE,
+        },
+        signal,
+      ),
+    staleTime: STALE_TIMES.MEDIUM,
+    placeholderData: keepPreviousData,
+  });
+
+  const data = query.data ?? null;
+  const error = query.error instanceof Error ? query.error.message : null;
 
   return (
     <div className="stack-lg">
@@ -57,7 +55,7 @@ export function AuditLogsPage() {
       <section className="card stack-md">
         <div className="card-header">
           <div>
-            <h2>Security & Compliance Audit Trail</h2>
+            <h2>Security &amp; Compliance Audit Trail</h2>
             <span className="muted-text">Immutable record of administrative and auth events</span>
           </div>
           <div style={{ minWidth: 180 }}>
@@ -74,7 +72,7 @@ export function AuditLogsPage() {
 
         {error && <div className="state-box state-box--error">{error}</div>}
 
-        {loading ? (
+        {query.isPending ? (
           <div className="state-box">Loading audit logs...</div>
         ) : !data || data.items.length === 0 ? (
           <EmptyState

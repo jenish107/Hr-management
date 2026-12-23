@@ -1,75 +1,76 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
 import type { DateRange } from '../../../components/common/DatePicker';
-import type { AttendanceFormValues, AttendanceRecord } from '../../../types/attendance.types';
+import { STALE_TIMES } from '../../../config/queryClient';
+import { queryKeys } from '../../../config/queryKeys';
+import type { AttendanceFormValues } from '../../../types/attendance.types';
 import { getTodayIsoDate } from '../../../utils/formatDate';
 import { attendanceService } from '../services/attendanceService';
 
-export function useAttendance() {
-  const [records, setRecords] = useState<AttendanceRecord[]>([]);
+export function useAttendance(enabled = true) {
+  const queryClient = useQueryClient();
+
   const [dateRange, setDateRange] = useState<DateRange>(() => {
     const today = getTodayIsoDate();
     return { start: today, end: today };
   });
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    attendanceService
-      .getAll(dateRange)
-      .then((data) => {
-        if (!active) return;
-        setRecords(data);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Failed to load attendance records.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [dateRange, reloadTick]);
+  const query = useQuery({
+    queryKey: queryKeys.attendance.list(dateRange),
+    queryFn: ({ signal }) => attendanceService.getAll(dateRange, signal),
+    enabled,
+    staleTime: STALE_TIMES.MEDIUM,
+  });
 
   const loadAttendance = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+  }, [queryClient]);
+
+  const recordMutation = useMutation({
+    mutationFn: (form: AttendanceFormValues) => attendanceService.record(form),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
+
+  const recordSelfMutation = useMutation({
+    mutationFn: () => attendanceService.recordSelf(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => attendanceService.remove(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
 
   const recordAttendance = useCallback(
-    async (form: AttendanceFormValues) => {
-      const saved = await attendanceService.record(form);
-      await loadAttendance();
-      return saved;
-    },
-    [loadAttendance],
+    (form: AttendanceFormValues) => recordMutation.mutateAsync(form),
+    [recordMutation],
   );
 
-  const recordSelfAttendance = useCallback(async () => {
-    const result = await attendanceService.recordSelf();
-    await loadAttendance();
-    return result;
-  }, [loadAttendance]);
+  const recordSelfAttendance = useCallback(
+    () => recordSelfMutation.mutateAsync(),
+    [recordSelfMutation],
+  );
 
   const deleteAttendance = useCallback(
-    async (id: number) => {
-      await attendanceService.remove(id);
-      await loadAttendance();
-    },
-    [loadAttendance],
+    (id: number) => deleteMutation.mutateAsync(id),
+    [deleteMutation],
   );
 
   return {
-    records,
+    records: query.data ?? [],
     dateRange,
     setDateRange,
-    loading,
-    error,
+    loading: query.isPending && enabled,
+    error: query.error instanceof Error ? query.error.message : null,
     loadAttendance,
     recordAttendance,
     recordSelfAttendance,

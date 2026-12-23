@@ -1,9 +1,12 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Briefcase, ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { DesignationModal } from '../../features/employees/components/DesignationModal';
 import { EmployeeModal } from '../../features/employees/components/EmployeeModal';
 import { useAuth } from '../../hooks/useAuth';
@@ -44,27 +47,20 @@ export function EmployeesPage() {
   const canManageDepts = hasPermission('department.manage');
   const canViewSalary = hasPermission('employee.salary.view');
 
-  const { employees, departments, dashboard, attendance, leaves } = useHrApp();
+  const { employees, departments } = useHrApp();
+  const queryClient = useQueryClient();
   const modal = useModal();
   const desigModal = useModal();
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
-  const [designations, setDesignations] = useState<Designation[]>([]);
   const [exporting, setExporting] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    employeeService
-      .getDesignations()
-      .then((list) => {
-        if (active) setDesignations(list);
-      })
-      .catch(() => {
-        // Non-blocking
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const designationsQuery = useQuery({
+    queryKey: queryKeys.designations.all,
+    queryFn: ({ signal }) => employeeService.getDesignations(undefined, signal),
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const designations = designationsQuery.data ?? [];
 
   const pageNumbers = useMemo(
     () => buildPageNumbers(employees.page, employees.totalPages),
@@ -106,12 +102,6 @@ export function EmployeesPage() {
     }
     try {
       await employees.deleteEmployee(emp.id);
-      await Promise.all([
-        dashboard.refresh(),
-        canViewDepts ? departments.loadDepartments() : Promise.resolve(),
-        attendance.loadAttendance(),
-        leaves.loadLeaves(),
-      ]);
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Unable to archive employee.');
     }
@@ -350,10 +340,6 @@ export function EmployeesPage() {
             } else {
               await employees.createEmployee(form);
             }
-            await Promise.all([
-              dashboard.refresh(),
-              canViewDepts ? departments.loadDepartments() : Promise.resolve(),
-            ]);
           }}
         />
       )}
@@ -366,7 +352,10 @@ export function EmployeesPage() {
           onClose={desigModal.close}
           onCreate={async (payload) => {
             const created = await employeeService.createDesignation(payload);
-            setDesignations((prev) => [...prev, created]);
+            queryClient.setQueryData<Designation[]>(queryKeys.designations.all, (prev) => [
+              ...(prev ?? []),
+              created,
+            ]);
           }}
         />
       )}

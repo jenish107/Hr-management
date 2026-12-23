@@ -1,40 +1,27 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { DashboardSummary } from '../../../types/dashboard.types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { STALE_TIMES } from '../../../config/queryClient';
+import { queryKeys } from '../../../config/queryKeys';
 import { dashboardService } from '../services/dashboardService';
 
-export function useDashboard() {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
+export function useDashboard(enabled = true) {
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    let active = true;
-    dashboardService
-      .getSummary()
-      .then((data) => {
-        if (!active) return;
-        setSummary(data);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load dashboard summary.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [reloadTick]);
+  const query = useQuery({
+    queryKey: queryKeys.dashboard.summary,
+    queryFn: ({ signal }) => dashboardService.getSummary(signal),
+    enabled,
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+  }, [queryClient]);
 
-  return { summary, loading, error, refresh };
+  return {
+    summary: query.data ?? null,
+    loading: query.isPending && enabled,
+    error: query.error instanceof Error ? query.error.message : null,
+    refresh,
+  };
 }
-

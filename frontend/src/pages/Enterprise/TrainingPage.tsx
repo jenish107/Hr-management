@@ -1,34 +1,59 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { GraduationCap } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
-import { api } from '../../services/api';
-
-interface Program { id: number; title: string; category: string; trainerName: string; durationHours: number; status: string; }
+import {
+  enterpriseService,
+  type TrainingProgramItem,
+} from '../../services/enterpriseService';
 
 export function TrainingPage() {
   const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canManage = hasPermission('training.manage');
-  const [programs, setPrograms] = useState<Program[]>([]);
   const [title, setTitle] = useState('');
   const [trainer, setTrainer] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    api.get<Program[]>('/api/training/programs').then((p) => { if (active) setPrograms(p); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const programsQuery = useQuery({
+    queryKey: queryKeys.training.programs,
+    queryFn: ({ signal }) => enterpriseService.getTrainingPrograms(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  const handleAdd = async (e: SubmitEvent<HTMLFormElement>) => {
+  const programs = programsQuery.data ?? [];
+
+  const createMutation = useMutation({
+    mutationFn: (payload: {
+      title: string;
+      trainerName: string;
+      category: string;
+      durationHours: number;
+      status: string;
+    }) => enterpriseService.createTrainingProgram(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData<TrainingProgramItem[]>(queryKeys.training.programs, (prev) => [
+        created,
+        ...(prev ?? []),
+      ]);
+      setTitle('');
+      setTrainer('');
+    },
+  });
+
+  const handleAdd = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const created = await api.post<Program>('/api/training/programs', {
-      title: title.trim(), trainerName: trainer.trim(), category: 'Technical', durationHours: 8, status: 'Active',
+    createMutation.mutate({
+      title: title.trim(),
+      trainerName: trainer.trim(),
+      category: 'Technical',
+      durationHours: 8,
+      status: 'Active',
     });
-    setPrograms((prev) => [created, ...prev]);
-    setTitle('');
-    setTrainer('');
   };
 
   return (
@@ -40,7 +65,7 @@ export function TrainingPage() {
           <form className="form-grid" onSubmit={handleAdd}>
             <label><span>Program Title *</span><input required value={title} onChange={(e) => setTitle(e.target.value)} /></label>
             <label><span>Trainer Name</span><input value={trainer} onChange={(e) => setTrainer(e.target.value)} /></label>
-            <div className="form-actions"><Button type="submit">Add Program</Button></div>
+            <div className="form-actions"><Button type="submit" disabled={createMutation.isPending}>Add Program</Button></div>
           </form>
         </section>
       )}
@@ -57,4 +82,3 @@ export function TrainingPage() {
     </div>
   );
 }
-

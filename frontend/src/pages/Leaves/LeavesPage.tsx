@@ -1,11 +1,14 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Calendar, CheckCircle2, GitBranch, Plus, XCircle } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { DatePicker } from '../../components/common/DatePicker';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
 import { useHrApp } from '../../hooks/useHrApp';
 import { api } from '../../services/api';
@@ -58,13 +61,10 @@ export function LeavesPage() {
   const canManageSettings = hasPermission('settings.manage');
   const canViewSettings = hasPermission('settings.view');
 
-  const { leaves, employees, dashboard } = useHrApp();
+  const { leaves, employees } = useHrApp();
+  const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<LeaveTab>('requests');
-  const [types, setTypes] = useState<LeaveTypeDef[]>([]);
-  const [balances, setBalances] = useState<LeaveBalanceItem[]>([]);
-  const [holidays, setHolidays] = useState<HolidayItem[]>([]);
-  const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [currentYear] = useState(() => new Date().getFullYear());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,24 +82,39 @@ export function LeavesPage() {
     employees.employees.find((e) => e.email.toLowerCase() === (user?.email.toLowerCase() ?? ''))?.id ??
     employees.employees[0]?.id;
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      api.get<LeaveTypeDef[]>('/api/leaves/types').catch(() => []),
-      api.get<HolidayItem[]>('/api/leaves/holidays').catch(() => []),
-      canViewSettings ? api.get<WorkflowItem[]>('/api/workflows?module=Leave').catch(() => []) : Promise.resolve([]),
-      myEmpId ? api.get<LeaveBalanceItem[]>(`/api/leaves/balances?employeeId=${myEmpId}`).catch(() => []) : Promise.resolve([]),
-    ]).then(([t, h, w, b]) => {
-      if (!active) return;
-      setTypes(t);
-      setHolidays(h);
-      setWorkflows(w);
-      setBalances(b);
-    });
-    return () => {
-      active = false;
-    };
-  }, [canViewSettings, myEmpId]);
+  const typesQuery = useQuery({
+    queryKey: queryKeys.leaves.types,
+    queryFn: ({ signal }) => api.get<LeaveTypeDef[]>('/api/leaves/types', { signal }),
+    enabled: tab === 'types',
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const holidaysQuery = useQuery({
+    queryKey: queryKeys.leaves.holidays,
+    queryFn: ({ signal }) => api.get<HolidayItem[]>('/api/leaves/holidays', { signal }),
+    enabled: tab === 'holidays',
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const workflowsQuery = useQuery({
+    queryKey: queryKeys.leaves.workflows('Leave'),
+    queryFn: ({ signal }) => api.get<WorkflowItem[]>('/api/workflows?module=Leave', { signal }),
+    enabled: canViewSettings && tab === 'workflows',
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const balancesQuery = useQuery({
+    queryKey: queryKeys.leaves.balances(myEmpId),
+    queryFn: ({ signal }) =>
+      api.get<LeaveBalanceItem[]>(`/api/leaves/balances?employeeId=${myEmpId}`, { signal }),
+    enabled: Boolean(myEmpId) && tab === 'balances',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const types = typesQuery.data ?? [];
+  const holidays = holidaysQuery.data ?? [];
+  const workflows = workflowsQuery.data ?? [];
+  const balances = balancesQuery.data ?? [];
 
   const handleApply = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -122,9 +137,9 @@ export function LeavesPage() {
       setReason('');
       setNotice('Leave request submitted and routed through approval workflow.');
       await Promise.all([
-        leaves.loadLeaves(),
-        dashboard.refresh(),
-        api.get<LeaveBalanceItem[]>(`/api/leaves/balances?employeeId=${myEmpId}`).then(setBalances).catch(() => {}),
+        queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances(myEmpId) }),
       ]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to submit leave request.');
@@ -137,10 +152,9 @@ export function LeavesPage() {
     try {
       await leaves.reviewLeaveRequest(id, status);
       setNotice(`Leave request #${id} ${status.toLowerCase()}.`);
-      await Promise.all([
-        dashboard.refresh(),
-        myEmpId ? api.get<LeaveBalanceItem[]>(`/api/leaves/balances?employeeId=${myEmpId}`).then(setBalances).catch(() => {}) : Promise.resolve(),
-      ]);
+      if (myEmpId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.leaves.balances(myEmpId) });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to review leave request.');
     }
@@ -154,7 +168,9 @@ export function LeavesPage() {
         ...newHoliday,
         isOptional: false,
       });
-      setHolidays((prev) => [...prev, created].sort((a, b) => a.date.localeCompare(b.date)));
+      queryClient.setQueryData<HolidayItem[]>(queryKeys.leaves.holidays, (prev) =>
+        [...(prev ?? []), created].sort((a, b) => a.date.localeCompare(b.date)),
+      );
       setNewHoliday({ ...newHoliday, name: '' });
       setNotice(`Holiday "${created.name}" added.`);
     } catch (err) {

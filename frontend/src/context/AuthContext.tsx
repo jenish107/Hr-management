@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { queryClient } from '../config/queryClient';
 import { authService } from '../features/auth';
 import {
   clearAuthTokens,
@@ -18,24 +19,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const token = getStoredToken();
     if (!token) return;
 
-    let active = true;
+    const controller = new AbortController();
     authService
-      .me()
+      .me(controller.signal)
       .then((profile) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setUser(profile);
       })
       .catch(() => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         clearAuthTokens();
+        queryClient.clear();
         setUser(null);
       })
       .finally(() => {
-        if (active) setIsInitializing(false);
+        if (!controller.signal.aborted) setIsInitializing(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -65,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     }
     clearAuthTokens();
+    queryClient.clear();
     setUser(null);
   }, []);
 

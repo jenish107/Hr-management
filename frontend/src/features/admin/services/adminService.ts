@@ -8,16 +8,18 @@ import type {
 } from '../types';
 
 export const adminService = {
-  getCompanySettings: () => api.get<CompanySettings>('/api/settings/company'),
+  getCompanySettings: (signal?: AbortSignal) =>
+    api.get<CompanySettings>('/api/settings/company', { signal }),
   updateCompanySettings: (payload: CompanySettings) =>
     api.put<CompanySettings>('/api/settings/company', payload),
 
-  getRoles: () => api.get<RoleDefinition[]>('/api/roles'),
-  getPermissions: () => api.get<PermissionDefinition[]>('/api/roles/permissions'),
+  getRoles: (signal?: AbortSignal) => api.get<RoleDefinition[]>('/api/roles', { signal }),
+  getPermissions: (signal?: AbortSignal) =>
+    api.get<PermissionDefinition[]>('/api/roles/permissions', { signal }),
   updateRolePermissions: (roleId: number, permissions: string[]) =>
     api.put<RoleDefinition>(`/api/roles/${roleId}/permissions`, { permissions }),
 
-  getUsers: () => api.get<ManagedUser[]>('/api/users'),
+  getUsers: (signal?: AbortSignal) => api.get<ManagedUser[]>('/api/users', { signal }),
   updateUserRole: (
     userId: number,
     payload: { role: UserRole; employeeId?: number | null; departmentId?: number | null; reason?: string },
@@ -25,14 +27,17 @@ export const adminService = {
   updateUserStatus: (userId: number, payload: { isActive: boolean; reason?: string }) =>
     api.patch<ManagedUser>(`/api/users/${userId}/status`, payload),
 
-  getAuditLogs: (params: { module?: string; action?: string; page?: number; pageSize?: number }) => {
+  getAuditLogs: (
+    params: { module?: string; action?: string; page?: number; pageSize?: number },
+    signal?: AbortSignal,
+  ) => {
     const query = new URLSearchParams();
     if (params.module) query.set('module', params.module);
     if (params.action) query.set('action', params.action);
     if (params.page) query.set('page', String(params.page));
     if (params.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return api.get<PagedAuditLogsResult>(`/api/audit-logs${qs ? `?${qs}` : ''}`);
+    return api.get<PagedAuditLogsResult>(`/api/audit-logs${qs ? `?${qs}` : ''}`, { signal });
   },
 };
 

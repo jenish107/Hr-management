@@ -1,8 +1,11 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Save } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
 import { useAuth } from '../../hooks/useAuth';
 import type { CompanySettings } from '../../types/auth.types';
@@ -36,31 +39,37 @@ const PAY_FREQUENCY_OPTIONS = [
 
 export function CompanySettingsPage() {
   const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canEdit = hasPermission('settings.manage');
 
-  const [settings, setSettings] = useState<CompanySettings | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const query = useQuery({
+    queryKey: queryKeys.company,
+    queryFn: ({ signal }) => adminService.getCompanySettings(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
+
+  const [draft, setDraft] = useState<CompanySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    adminService
-      .getCompanySettings()
-      .then((data) => {
-        if (active) setSettings(data);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to load settings.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const settings = draft ?? query.data ?? null;
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: CompanySettings) => adminService.updateCompanySettings(payload),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(queryKeys.company, updated);
+      setDraft(null);
+      setSuccess('Company settings saved successfully.');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auditLogs.all });
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Failed to save settings.');
+    },
+  });
+
+  const updateSettings = (next: CompanySettings) => {
+    setDraft(next);
+  };
 
   const toggleDay = (day: string) => {
     if (!settings || !canEdit) return;
@@ -68,43 +77,42 @@ export function CompanySettingsPage() {
     const next = exists
       ? settings.workingDays.filter((d) => d !== day)
       : [...settings.workingDays, day];
-    setSettings({ ...settings, workingDays: next });
+    updateSettings({ ...settings, workingDays: next });
   };
 
-  const handleSave = async (e: SubmitEvent<HTMLFormElement>) => {
+  const handleSave = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!settings || !canEdit) return;
-    setSaving(true);
     setError(null);
     setSuccess(null);
-    try {
-      const updated = await adminService.updateCompanySettings(settings);
-      setSettings(updated);
-      setSuccess('Company settings saved successfully.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save settings.');
-    } finally {
-      setSaving(false);
-    }
+    saveMutation.mutate(settings);
   };
 
-  if (loading) return <div className="state-box">Loading company settings...</div>;
-  if (!settings) return <div className="state-box state-box--error">{error ?? 'Settings unavailable.'}</div>;
+  const displayError = error ?? (query.error instanceof Error ? query.error.message : null);
+
+  if (query.isPending) return <div className="state-box">Loading company settings...</div>;
+  if (!settings) {
+    return (
+      <div className="state-box state-box--error">
+        {displayError ?? 'Settings unavailable.'}
+      </div>
+    );
+  }
 
   return (
     <form className="stack-lg" onSubmit={handleSave}>
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Company Settings' }]} />
 
-      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
+      {displayError && <div className="state-box state-box--error" role="alert">{displayError}</div>}
       {success && <div className="notice-banner" role="status">{success}</div>}
 
       <section className="card stack-md">
         <div className="card-header">
           <h2>Company Profile</h2>
           {canEdit && (
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saveMutation.isPending}>
               <Save size={15} />
-              <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+              <span>{saveMutation.isPending ? 'Saving...' : 'Save Settings'}</span>
             </Button>
           )}
         </div>
@@ -117,7 +125,7 @@ export function CompanySettingsPage() {
               required
               disabled={!canEdit}
               value={settings.companyName}
-              onChange={(e) => setSettings({ ...settings, companyName: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, companyName: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -126,7 +134,7 @@ export function CompanySettingsPage() {
               type="text"
               disabled={!canEdit}
               value={settings.legalName}
-              onChange={(e) => setSettings({ ...settings, legalName: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, legalName: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -136,7 +144,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               placeholder="https://example.com/logo.png"
               value={settings.logoUrl}
-              onChange={(e) => setSettings({ ...settings, logoUrl: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, logoUrl: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -145,7 +153,7 @@ export function CompanySettingsPage() {
               type="email"
               disabled={!canEdit}
               value={settings.contactEmail}
-              onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, contactEmail: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -154,7 +162,7 @@ export function CompanySettingsPage() {
               type="text"
               disabled={!canEdit}
               value={settings.contactPhone}
-              onChange={(e) => setSettings({ ...settings, contactPhone: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, contactPhone: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -163,7 +171,7 @@ export function CompanySettingsPage() {
               type="text"
               disabled={!canEdit}
               value={settings.website}
-              onChange={(e) => setSettings({ ...settings, website: e.target.value })}
+              onChange={(e) => updateSettings({ ...settings, website: e.target.value })}
             />
           </label>
           <label className="form-field">
@@ -172,7 +180,7 @@ export function CompanySettingsPage() {
               value={settings.defaultTimezone}
               disabled={!canEdit}
               options={TIMEZONE_OPTIONS}
-              onChange={(val) => setSettings({ ...settings, defaultTimezone: val })}
+              onChange={(val) => updateSettings({ ...settings, defaultTimezone: val })}
             />
           </label>
           <label className="form-field">
@@ -181,7 +189,7 @@ export function CompanySettingsPage() {
               value={settings.defaultCurrency}
               disabled={!canEdit}
               options={CURRENCY_OPTIONS}
-              onChange={(val) => setSettings({ ...settings, defaultCurrency: val })}
+              onChange={(val) => updateSettings({ ...settings, defaultCurrency: val })}
             />
           </label>
         </div>
@@ -228,7 +236,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.attendance.workStartTime}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: { ...settings.attendance, workStartTime: e.target.value },
                 })
@@ -242,7 +250,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.attendance.workEndTime}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: { ...settings.attendance, workEndTime: e.target.value },
                 })
@@ -258,7 +266,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.attendance.defaultGeofenceRadiusMeters}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: {
                     ...settings.attendance,
@@ -277,7 +285,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.attendance.gracePeriodMinutes}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: {
                     ...settings.attendance,
@@ -295,7 +303,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               checked={settings.attendance.allowWebAttendance}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: { ...settings.attendance, allowWebAttendance: e.target.checked },
                 })
@@ -309,7 +317,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               checked={settings.attendance.allowGpsAttendance}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: { ...settings.attendance, allowGpsAttendance: e.target.checked },
                 })
@@ -323,7 +331,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               checked={settings.attendance.requireGpsForOfficeStaff}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   attendance: {
                     ...settings.attendance,
@@ -349,7 +357,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               options={PAY_FREQUENCY_OPTIONS}
               onChange={(val) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   payroll: { ...settings.payroll, defaultPayFrequency: val },
                 })
@@ -365,7 +373,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.payroll.payDayOfMonth}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   payroll: {
                     ...settings.payroll,
@@ -385,7 +393,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.payroll.overtimeMultiplier}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   payroll: {
                     ...settings.payroll,
@@ -404,7 +412,7 @@ export function CompanySettingsPage() {
               disabled={!canEdit}
               value={settings.payroll.taxYearStartMonth}
               onChange={(e) =>
-                setSettings({
+                updateSettings({
                   ...settings,
                   payroll: {
                     ...settings.payroll,
@@ -419,4 +427,3 @@ export function CompanySettingsPage() {
     </form>
   );
 }
-

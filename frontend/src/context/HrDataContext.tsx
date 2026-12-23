@@ -1,4 +1,6 @@
-import { useCallback, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAttendance } from '../features/attendance/hooks/useAttendance';
 import { useDashboard } from '../features/dashboard/hooks/useDashboard';
 import { useDepartments } from '../features/departments/hooks/useDepartments';
@@ -9,47 +11,50 @@ import { HrDataContext } from './hrDataContextInstance';
 
 export function HrDataProvider({ children }: { children: ReactNode }) {
   const { hasPermission } = useAuth();
+  const { pathname } = useLocation();
+  const queryClient = useQueryClient();
+
   const canViewDepartments = hasPermission('department.view');
 
-  const dashboard = useDashboard();
-  const departments = useDepartments(canViewDepartments);
-  const employees = useEmployees();
-  const attendance = useAttendance();
-  const leaves = useLeaves();
+  // Route-scoped data fetching: only fetch slices required by the active page.
+  const needsDashboard = pathname === '/' || pathname.startsWith('/dashboard');
+  const needsDepartments =
+    canViewDepartments &&
+    (pathname.startsWith('/departments') || pathname.startsWith('/employees'));
+  const needsEmployees =
+    pathname.startsWith('/employees') ||
+    pathname.startsWith('/attendance') ||
+    pathname.startsWith('/leaves');
+  const needsAttendance = pathname.startsWith('/attendance');
+  const needsLeaves = pathname.startsWith('/leaves');
 
-  const { refresh: refreshDashboard } = dashboard;
-  const { loadDepartments } = departments;
-  const { loadEmployees } = employees;
-  const { loadAttendance } = attendance;
-  const { loadLeaves } = leaves;
+  const dashboard = useDashboard(needsDashboard);
+  const departments = useDepartments(needsDepartments);
+  const employees = useEmployees(needsEmployees);
+  const attendance = useAttendance(needsAttendance);
+  const leaves = useLeaves(needsLeaves);
 
+  // Refresh only currently active queries instead of blindly reloading everything.
   const refreshAll = useCallback(() => {
-    void Promise.all([
-      refreshDashboard(),
-      canViewDepartments ? loadDepartments() : Promise.resolve(),
-      loadEmployees(),
-      loadAttendance(),
-      loadLeaves(),
-    ]);
-  }, [canViewDepartments, refreshDashboard, loadDepartments, loadEmployees, loadAttendance, loadLeaves]);
+    void queryClient.invalidateQueries({ refetchType: 'active' });
+  }, [queryClient]);
 
   const pendingLeavesCount =
     dashboard.summary?.pendingLeaveRequests ??
     leaves.leaves.filter((l) => l.status === 'Pending').length;
 
-  return (
-    <HrDataContext.Provider
-      value={{
-        dashboard,
-        departments,
-        employees,
-        attendance,
-        leaves,
-        refreshAll,
-        pendingLeavesCount,
-      }}
-    >
-      {children}
-    </HrDataContext.Provider>
+  const value = useMemo(
+    () => ({
+      dashboard,
+      departments,
+      employees,
+      attendance,
+      leaves,
+      refreshAll,
+      pendingLeavesCount,
+    }),
+    [dashboard, departments, employees, attendance, leaves, refreshAll, pendingLeavesCount],
   );
+
+  return <HrDataContext.Provider value={value}>{children}</HrDataContext.Provider>;
 }

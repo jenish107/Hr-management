@@ -1,72 +1,68 @@
-import { useCallback, useEffect, useState } from 'react';
-import type {
-  CreateLeaveFormValues,
-  LeaveRequest,
-  LeaveStatus,
-} from '../../../types/leave.types';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
+import { STALE_TIMES } from '../../../config/queryClient';
+import { queryKeys } from '../../../config/queryKeys';
+import type { CreateLeaveFormValues, LeaveStatus } from '../../../types/leave.types';
 import { leaveService } from '../services/leaveService';
 
-export function useLeaves() {
-  const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
+export function useLeaves(enabled = true) {
+  const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<LeaveStatus | ''>('');
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    leaveService
-      .getAll(statusFilter)
-      .then((data) => {
-        if (!active) return;
-        setLeaves(data);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Failed to load leave requests.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [statusFilter, reloadTick]);
+  const query = useQuery({
+    queryKey: queryKeys.leaves.list(statusFilter),
+    queryFn: ({ signal }) => leaveService.getAll(statusFilter, signal),
+    enabled,
+    staleTime: STALE_TIMES.MEDIUM,
+  });
 
   const loadLeaves = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
+  }, [queryClient]);
+
+  const submitMutation = useMutation({
+    mutationFn: (form: CreateLeaveFormValues) => leaveService.submit(form),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: ({
+      id,
+      status,
+      reviewerNote,
+    }: {
+      id: number;
+      status: 'Approved' | 'Rejected';
+      reviewerNote?: string;
+    }) => leaveService.review(id, status, reviewerNote),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
 
   const submitLeaveRequest = useCallback(
-    async (form: CreateLeaveFormValues) => {
-      const created = await leaveService.submit(form);
-      await loadLeaves();
-      return created;
-    },
-    [loadLeaves],
+    (form: CreateLeaveFormValues) => submitMutation.mutateAsync(form),
+    [submitMutation],
   );
 
   const reviewLeaveRequest = useCallback(
-    async (id: number, status: 'Approved' | 'Rejected', reviewerNote?: string) => {
-      const updated = await leaveService.review(id, status, reviewerNote);
-      await loadLeaves();
-      return updated;
-    },
-    [loadLeaves],
+    (id: number, status: 'Approved' | 'Rejected', reviewerNote?: string) =>
+      reviewMutation.mutateAsync({ id, status, reviewerNote }),
+    [reviewMutation],
   );
 
   return {
-    leaves,
+    leaves: query.data ?? [],
     statusFilter,
     setStatusFilter,
-    loading,
-    error,
+    loading: query.isPending && enabled,
+    error: query.error instanceof Error ? query.error.message : null,
     loadLeaves,
     submitLeaveRequest,
     reviewLeaveRequest,
   };
 }
-

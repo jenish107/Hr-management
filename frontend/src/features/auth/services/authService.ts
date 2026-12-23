@@ -20,5 +20,5 @@ export const authService = {
     api.post<OtpChallengeResponse>('/api/auth/resend-otp', { email, role }),
   logout: (refreshToken: string | null, revokeAllSessions = false) =>
     api.post<{ message: string }>('/api/auth/logout', { refreshToken, revokeAllSessions }),
-  me: () => api.get<AuthUser>('/api/auth/me'),
+  me: (signal?: AbortSignal) => api.get<AuthUser>('/api/auth/me', { signal }),
 };

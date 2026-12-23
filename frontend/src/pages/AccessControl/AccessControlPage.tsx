@@ -1,9 +1,12 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Shield, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
 import type { ManagedUser, PermissionDefinition, RoleDefinition } from '../../features/admin/types';
 import { useAuth } from '../../hooks/useAuth';
@@ -19,73 +22,108 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
 
 export function AccessControlPage() {
   const { user: currentUser, hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canManageUsers = hasPermission('user.manage');
   const canManageRoles = hasPermission('role.manage');
   const canViewRoles = hasPermission('role.view');
 
   const [tab, setTab] = useState<'users' | 'roles'>(canManageUsers ? 'users' : 'roles');
-  const [users, setUsers] = useState<ManagedUser[]>([]);
-  const [roles, setRoles] = useState<RoleDefinition[]>([]);
-  const [permissions, setPermissions] = useState<PermissionDefinition[]>([]);
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      canManageUsers ? adminService.getUsers() : Promise.resolve([]),
-      canViewRoles ? adminService.getRoles() : Promise.resolve([]),
-      canViewRoles ? adminService.getPermissions() : Promise.resolve([]),
-    ])
-      .then(([userList, roleList, permList]) => {
-        if (!active) return;
-        setUsers(userList);
-        setRoles(roleList);
-        setPermissions(permList);
-        setSelectedRoleId((prev) => prev ?? (roleList.length > 0 ? roleList[0].id : null));
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load access control data.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [canManageUsers, canViewRoles]);
+  const usersQuery = useQuery({
+    queryKey: queryKeys.users,
+    queryFn: ({ signal }) => adminService.getUsers(signal),
+    enabled: canManageUsers,
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  const handleRoleChange = async (userId: number, nextRole: UserRole) => {
+  const rolesQuery = useQuery({
+    queryKey: queryKeys.roles,
+    queryFn: ({ signal }) => adminService.getRoles(signal),
+    enabled: canViewRoles,
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const permissionsQuery = useQuery({
+    queryKey: queryKeys.permissions,
+    queryFn: ({ signal }) => adminService.getPermissions(signal),
+    enabled: canViewRoles,
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const users = usersQuery.data ?? [];
+  const roles = rolesQuery.data ?? [];
+
+  const loading =
+    (canManageUsers && usersQuery.isPending) ||
+    (canViewRoles && (rolesQuery.isPending || permissionsQuery.isPending));
+
+  const queryError =
+    usersQuery.error ?? rolesQuery.error ?? permissionsQuery.error;
+  const displayError = error ?? (queryError instanceof Error ? queryError.message : null);
+
+  const updateUserRoleMutation = useMutation({
+    mutationFn: ({ userId, role }: { userId: number; role: UserRole }) =>
+      adminService.updateUserRole(userId, { role }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ManagedUser[]>(queryKeys.users, (prev) =>
+        (prev ?? []).map((u) => (u.id === updated.id ? updated : u)),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auditLogs.all });
+      setNotice(`Updated role for ${updated.fullName} to ${updated.role}.`);
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Failed to update user role.');
+    },
+  });
+
+  const updateUserStatusMutation = useMutation({
+    mutationFn: ({ userId, isActive }: { userId: number; isActive: boolean }) =>
+      adminService.updateUserStatus(userId, { isActive }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ManagedUser[]>(queryKeys.users, (prev) =>
+        (prev ?? []).map((item) => (item.id === updated.id ? updated : item)),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auditLogs.all });
+      setNotice(`${updated.fullName} is now ${updated.isActive ? 'active' : 'deactivated'}.`);
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Failed to update account status.');
+    },
+  });
+
+  const updateRolePermsMutation = useMutation({
+    mutationFn: ({ roleId, perms }: { roleId: number; perms: string[] }) =>
+      adminService.updateRolePermissions(roleId, perms),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<RoleDefinition[]>(queryKeys.roles, (prev) =>
+        (prev ?? []).map((r) => (r.id === updated.id ? updated : r)),
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auditLogs.all });
+      setNotice(`Updated permissions for ${updated.name}.`);
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Failed to update role permissions.');
+    },
+  });
+
+  const handleRoleChange = (userId: number, nextRole: UserRole) => {
     setError(null);
     setNotice(null);
-    try {
-      const updated = await adminService.updateUserRole(userId, { role: nextRole });
-      setUsers((prev) => prev.map((u) => (u.id === userId ? updated : u)));
-      setNotice(`Updated role for ${updated.fullName} to ${nextRole}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update user role.');
-    }
+    updateUserRoleMutation.mutate({ userId, role: nextRole });
   };
 
-  const handleStatusToggle = async (u: ManagedUser) => {
+  const handleStatusToggle = (u: ManagedUser) => {
     setError(null);
     setNotice(null);
-    try {
-      const updated = await adminService.updateUserStatus(u.id, { isActive: !u.isActive });
-      setUsers((prev) => prev.map((item) => (item.id === u.id ? updated : item)));
-      setNotice(`${updated.fullName} is now ${updated.isActive ? 'active' : 'deactivated'}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update account status.');
-    }
+    updateUserStatusMutation.mutate({ userId: u.id, isActive: !u.isActive });
   };
 
   const activeRole = roles.find((r) => r.id === selectedRoleId) ?? roles[0];
 
-  const handleTogglePermission = async (permKey: string) => {
+  const handleTogglePermission = (permKey: string) => {
     if (!activeRole || !canManageRoles || activeRole.code === 'SuperAdmin') return;
     const has = activeRole.permissions.includes(permKey);
     const nextPerms = has
@@ -94,21 +132,18 @@ export function AccessControlPage() {
 
     setError(null);
     setNotice(null);
-    try {
-      const updated = await adminService.updateRolePermissions(activeRole.id, nextPerms);
-      setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      setNotice(`Updated permissions for ${updated.name}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update role permissions.');
-    }
+    updateRolePermsMutation.mutate({ roleId: activeRole.id, perms: nextPerms });
   };
 
-  const groupedPermissions = permissions.reduce<Record<string, PermissionDefinition[]>>((acc, perm) => {
-    const list = acc[perm.module] ?? [];
-    list.push(perm);
-    acc[perm.module] = list;
-    return acc;
-  }, {});
+  const groupedPermissions = useMemo(() => {
+    const list = permissionsQuery.data ?? [];
+    return list.reduce<Record<string, PermissionDefinition[]>>((acc, perm) => {
+      const bucket = acc[perm.module] ?? [];
+      bucket.push(perm);
+      acc[perm.module] = bucket;
+      return acc;
+    }, {});
+  }, [permissionsQuery.data]);
 
   return (
     <div className="stack-lg">
@@ -141,7 +176,7 @@ export function AccessControlPage() {
         )}
       </div>
 
-      {error && <div className="state-box state-box--error" role="alert">{error}</div>}
+      {displayError && <div className="state-box state-box--error" role="alert">{displayError}</div>}
       {notice && <div className="notice-banner" role="status">{notice}</div>}
 
       {loading ? (
@@ -184,7 +219,7 @@ export function AccessControlPage() {
                           value={u.role}
                           disabled={!canManageUsers || (u.role === 'SuperAdmin' && currentUser?.role !== 'SuperAdmin')}
                           options={roleChoices}
-                          onChange={(val) => void handleRoleChange(u.id, val as UserRole)}
+                          onChange={(val) => handleRoleChange(u.id, val as UserRole)}
                         />
                       </td>
                       <td>
@@ -199,7 +234,7 @@ export function AccessControlPage() {
                           variant="secondary"
                           size="sm"
                           disabled={isSelf || (u.role === 'SuperAdmin' && currentUser?.role !== 'SuperAdmin')}
-                          onClick={() => void handleStatusToggle(u)}
+                          onClick={() => handleStatusToggle(u)}
                         >
                           {u.isActive ? 'Deactivate' : 'Activate'}
                         </Button>
@@ -269,7 +304,7 @@ export function AccessControlPage() {
                               type="checkbox"
                               checked={checked}
                               disabled={!canManageRoles || activeRole.code === 'SuperAdmin'}
-                              onChange={() => void handleTogglePermission(p.key)}
+                              onChange={() => handleTogglePermission(p.key)}
                             />
                             <span>
                               <code>{p.key}</code>

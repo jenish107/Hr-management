@@ -1,43 +1,76 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Briefcase } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
-import { api } from '../../services/api';
-
-interface Job { id: number; title: string; departmentName: string; location: string; openPositions: number; status: string; }
-interface Candidate { id: number; jobOpeningId: number; fullName: string; email: string; stage: string; }
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
+import {
+  enterpriseService,
+  type CandidateItem,
+  type JobItem,
+} from '../../services/enterpriseService';
 
 const STAGES = ['Applied', 'Screening', 'Shortlisted', 'Interview', 'Selected', 'Offer', 'Hired', 'Rejected'];
 
 export function RecruitmentPage() {
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const queryClient = useQueryClient();
   const [jobTitle, setJobTitle] = useState('');
   const [jobDept, setJobDept] = useState('Engineering');
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      api.get<Job[]>('/api/recruitment/jobs').catch(() => []),
-      api.get<Candidate[]>('/api/recruitment/candidates').catch(() => []),
-    ]).then(([j, c]) => { if (active) { setJobs(j); setCandidates(c); } });
-    return () => { active = false; };
-  }, []);
+  const jobsQuery = useQuery({
+    queryKey: queryKeys.recruitment.jobs,
+    queryFn: ({ signal }) => enterpriseService.getJobs(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  const handleAddJob = async (e: SubmitEvent<HTMLFormElement>) => {
+  const candidatesQuery = useQuery({
+    queryKey: queryKeys.recruitment.candidates,
+    queryFn: ({ signal }) => enterpriseService.getCandidates(signal),
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const jobs = jobsQuery.data ?? [];
+  const candidates = candidatesQuery.data ?? [];
+
+  const createJobMutation = useMutation({
+    mutationFn: (payload: {
+      title: string;
+      departmentName: string;
+      location: string;
+      openPositions: number;
+      status: string;
+    }) => enterpriseService.createJob(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData<JobItem[]>(queryKeys.recruitment.jobs, (prev) => [
+        created,
+        ...(prev ?? []),
+      ]);
+      setJobTitle('');
+    },
+  });
+
+  const updateStageMutation = useMutation({
+    mutationFn: ({ id, stage }: { id: number; stage: string }) =>
+      enterpriseService.updateCandidateStage(id, stage),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<CandidateItem[]>(queryKeys.recruitment.candidates, (prev) =>
+        (prev ?? []).map((c) => (c.id === updated.id ? updated : c)),
+      );
+    },
+  });
+
+  const handleAddJob = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const created = await api.post<Job>('/api/recruitment/jobs', {
-      title: jobTitle.trim(), departmentName: jobDept, location: 'Remote', openPositions: 1, status: 'Open',
+    createJobMutation.mutate({
+      title: jobTitle.trim(),
+      departmentName: jobDept,
+      location: 'Remote',
+      openPositions: 1,
+      status: 'Open',
     });
-    setJobs((prev) => [created, ...prev]);
-    setJobTitle('');
-  };
-
-  const updateStage = async (id: number, stage: string) => {
-    const updated = await api.patch<Candidate>(`/api/recruitment/candidates/${id}/stage?stage=${stage}`, {});
-    setCandidates((prev) => prev.map((c) => (c.id === id ? updated : c)));
   };
 
   return (
@@ -48,7 +81,7 @@ export function RecruitmentPage() {
         <form className="form-grid" onSubmit={handleAddJob}>
           <label><span>Job Title *</span><input required value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} /></label>
           <label><span>Department</span><input value={jobDept} onChange={(e) => setJobDept(e.target.value)} /></label>
-          <div className="form-actions"><Button type="submit">Create Opening</Button></div>
+          <div className="form-actions"><Button type="submit" disabled={createJobMutation.isPending}>Create Opening</Button></div>
         </form>
       </section>
       <section className="card">
@@ -67,7 +100,7 @@ export function RecruitmentPage() {
           <div className="table-wrap"><table className="data-table"><thead><tr><th>Candidate</th><th>Email</th><th>Stage</th></tr></thead><tbody>
             {candidates.map((c) => (
               <tr key={c.id}><td className="row-title">{c.fullName}</td><td>{c.email}</td>
-                <td style={{ minWidth: 160 }}><Select value={c.stage} onChange={(s) => void updateStage(c.id, s)} options={STAGES.map((s) => ({ value: s, label: s }))} /></td>
+                <td style={{ minWidth: 160 }}><Select value={c.stage} onChange={(s) => updateStageMutation.mutate({ id: c.id, stage: s })} options={STAGES.map((s) => ({ value: s, label: s }))} /></td>
               </tr>
             ))}
           </tbody></table></div>
@@ -76,4 +109,3 @@ export function RecruitmentPage() {
     </div>
   );
 }
-

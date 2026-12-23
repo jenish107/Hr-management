@@ -1,11 +1,14 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, DollarSign, FileText, Globe, Play } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { env } from '../../config/env';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
 import { api, getStoredToken } from '../../services/api';
 
@@ -67,15 +70,12 @@ interface ExchangeRate {
 
 export function PayrollPage() {
   const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canViewAll = hasPermission('payroll.view');
   const canManage = hasPermission('payroll.manage');
   const canApprove = hasPermission('payroll.approve');
 
   const [tab, setTab] = useState<PayrollTab>(canViewAll ? 'runs' : 'payslips');
-  const [runs, setRuns] = useState<PayrollRun[]>([]);
-  const [myPayslips, setMyPayslips] = useState<PayrollItem[]>([]);
-  const [rules, setRules] = useState<PayrollRule[]>([]);
-  const [rates, setRates] = useState<ExchangeRate[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,24 +91,38 @@ export function PayrollPage() {
     source: 'Manual',
   });
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      api.get<PayrollItem[]>('/api/payroll/my-payslips').catch(() => []),
-      canViewAll ? api.get<PayrollRun[]>('/api/payroll/runs').catch(() => []) : Promise.resolve([]),
-      canViewAll ? api.get<PayrollRule[]>('/api/payroll/rules').catch(() => []) : Promise.resolve([]),
-      canViewAll ? api.get<ExchangeRate[]>('/api/payroll/exchange-rates').catch(() => []) : Promise.resolve([]),
-    ]).then(([ps, r, rl, rt]) => {
-      if (!active) return;
-      setMyPayslips(ps);
-      setRuns(r);
-      setRules(rl);
-      setRates(rt);
-    });
-    return () => {
-      active = false;
-    };
-  }, [canViewAll]);
+  const payslipsQuery = useQuery({
+    queryKey: queryKeys.payroll.myPayslips,
+    queryFn: ({ signal }) => api.get<PayrollItem[]>('/api/payroll/my-payslips', { signal }),
+    enabled: tab === 'payslips',
+    staleTime: STALE_TIMES.DEFAULT,
+  });
+
+  const runsQuery = useQuery({
+    queryKey: queryKeys.payroll.runs,
+    queryFn: ({ signal }) => api.get<PayrollRun[]>('/api/payroll/runs', { signal }),
+    enabled: canViewAll && tab === 'runs',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const rulesQuery = useQuery({
+    queryKey: queryKeys.payroll.rules,
+    queryFn: ({ signal }) => api.get<PayrollRule[]>('/api/payroll/rules', { signal }),
+    enabled: canViewAll && tab === 'rules',
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const ratesQuery = useQuery({
+    queryKey: queryKeys.payroll.exchangeRates,
+    queryFn: ({ signal }) => api.get<ExchangeRate[]>('/api/payroll/exchange-rates', { signal }),
+    enabled: canViewAll && tab === 'rates',
+    staleTime: STALE_TIMES.DEFAULT,
+  });
+
+  const myPayslips = payslipsQuery.data ?? [];
+  const runs = runsQuery.data ?? [];
+  const rules = rulesQuery.data ?? [];
+  const rates = ratesQuery.data ?? [];
 
   const handleGenerate = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -121,7 +135,10 @@ export function PayrollPage() {
         payFrequency: genFreq,
         submitForApproval: true,
       });
-      setRuns((prev) => [run, ...prev]);
+      queryClient.setQueryData<PayrollRun[]>(queryKeys.payroll.runs, (prev) => [
+        run,
+        ...(prev ?? []),
+      ]);
       setNotice(`Generated payroll run ${run.periodCode} (${run.itemCount} employees).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to generate payroll run.');
@@ -133,7 +150,9 @@ export function PayrollPage() {
     setNotice(null);
     try {
       const updated = await api.patch<PayrollRun>(`/api/payroll/runs/${id}/review`, { status });
-      setRuns((prev) => prev.map((r) => (r.id === id ? updated : r)));
+      queryClient.setQueryData<PayrollRun[]>(queryKeys.payroll.runs, (prev) =>
+        (prev ?? []).map((r) => (r.id === id ? updated : r)),
+      );
       setNotice(`Payroll run #${id} marked as ${status}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to review payroll run.');
@@ -145,7 +164,10 @@ export function PayrollPage() {
     setError(null);
     try {
       const created = await api.post<ExchangeRate>('/api/payroll/exchange-rates', newRate);
-      setRates((prev) => [created, ...prev]);
+      queryClient.setQueryData<ExchangeRate[]>(queryKeys.payroll.exchangeRates, (prev) => [
+        created,
+        ...(prev ?? []),
+      ]);
       setNotice(`Added FX rate ${created.fromCurrency} → ${created.toCurrency}: ${created.rate}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to add exchange rate.');

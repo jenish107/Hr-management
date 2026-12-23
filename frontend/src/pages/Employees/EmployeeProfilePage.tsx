@@ -1,10 +1,13 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarClock, FileText, Pencil, Shield } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { EmployeeModal } from '../../features/employees/components/EmployeeModal';
 import { LifecycleModal } from '../../features/employees/components/LifecycleModal';
 import { useAuth } from '../../hooks/useAuth';
@@ -13,11 +16,6 @@ import { useModal } from '../../hooks/useModal';
 import { api } from '../../services/api';
 import { employeeService } from '../../services/employeeService';
 import type { AttendanceRecord } from '../../types/attendance.types';
-import type {
-  Designation,
-  Employee,
-  EmployeeHistoryEntry,
-} from '../../types/employee.types';
 import type { LeaveRequest } from '../../types/leave.types';
 import { formatCurrency } from '../../utils/formatDate';
 
@@ -47,65 +45,73 @@ const TABS: { key: ProfileTab; label: string }[] = [
 export function EmployeeProfilePage() {
   const { id } = useParams<{ id: string }>();
   const empId = Number(id);
+  const validEmpId = Boolean(empId && !Number.isNaN(empId));
   const { user, hasPermission } = useAuth();
-  const { departments, employees, dashboard } = useHrApp();
+  const { departments, employees } = useHrApp();
+  const queryClient = useQueryClient();
 
   const canEdit = hasPermission('employee.update');
   const canViewSalary = hasPermission('employee.salary.view');
 
   const [tab, setTab] = useState<ProfileTab>('personal');
-  const [employee, setEmployee] = useState<Employee | null>(null);
-  const [designations, setDesignations] = useState<Designation[]>([]);
-  const [history, setHistory] = useState<EmployeeHistoryEntry[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
-  const [leaveRecords, setLeaveRecords] = useState<LeaveRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   const editModal = useModal();
   const lifecycleModal = useModal();
 
-  const reloadProfile = useCallback(async () => {
-    if (!empId || Number.isNaN(empId)) return;
-    const [empData, histData] = await Promise.all([
-      employeeService.getById(empId),
-      employeeService.getHistory(empId),
+  const employeeQuery = useQuery({
+    queryKey: queryKeys.employees.detail(empId),
+    queryFn: ({ signal }) => employeeService.getById(empId, signal),
+    enabled: validEmpId,
+    staleTime: STALE_TIMES.DEFAULT,
+  });
+
+  const designationsQuery = useQuery({
+    queryKey: queryKeys.designations.all,
+    queryFn: ({ signal }) => employeeService.getDesignations(undefined, signal),
+    enabled: validEmpId && (canEdit || editModal.isOpen),
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  // Tab-scoped queries: only fetch attendance, leave, or history when the tab is viewed
+  const historyQuery = useQuery({
+    queryKey: queryKeys.employees.history(empId),
+    queryFn: ({ signal }) => employeeService.getHistory(empId, signal),
+    enabled: validEmpId && tab === 'history',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const attendanceQuery = useQuery({
+    queryKey: queryKeys.employees.attendance(empId),
+    queryFn: ({ signal }) =>
+      api.get<AttendanceRecord[]>(`/api/attendance?employeeId=${empId}`, { signal }),
+    enabled: validEmpId && tab === 'attendance',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const leavesQuery = useQuery({
+    queryKey: queryKeys.employees.leaves(empId),
+    queryFn: ({ signal }) =>
+      api.get<LeaveRequest[]>(`/api/leaves?employeeId=${empId}`, { signal }),
+    enabled: validEmpId && tab === 'leave',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const employee = employeeQuery.data ?? null;
+  const designations = designationsQuery.data ?? [];
+  const history = historyQuery.data ?? [];
+  const attendanceRecords = attendanceQuery.data ?? [];
+  const leaveRecords = leavesQuery.data ?? [];
+  const loading = employeeQuery.isPending;
+  const error = employeeQuery.error instanceof Error ? employeeQuery.error.message : null;
+
+  const invalidateProfile = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(empId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.history(empId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.employees.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary }),
     ]);
-    setEmployee(empData);
-    setHistory(histData);
-  }, [empId]);
-
-  useEffect(() => {
-    if (!empId || Number.isNaN(empId)) return;
-    let active = true;
-    Promise.all([
-      employeeService.getById(empId),
-      employeeService.getHistory(empId),
-      employeeService.getDesignations().catch(() => []),
-      api.get<AttendanceRecord[]>(`/api/attendance?employeeId=${empId}`).catch(() => []),
-      api.get<LeaveRequest[]>(`/api/leaves?employeeId=${empId}`).catch(() => []),
-    ])
-      .then(([empData, histData, desigData, attData, lvData]) => {
-        if (!active) return;
-        setEmployee(empData);
-        setHistory(histData);
-        setDesignations(desigData);
-        setAttendanceRecords(attData);
-        setLeaveRecords(lvData);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to load employee profile.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [empId]);
+  };
 
   if (loading) return <div className="state-box">Loading employee profile...</div>;
   if (error || !employee) {
@@ -447,7 +453,7 @@ export function EmployeeProfilePage() {
           onClose={editModal.close}
           onSave={async (form) => {
             await employeeService.update(employee.id, form);
-            await Promise.all([reloadProfile(), employees.loadEmployees(), dashboard.refresh()]);
+            await invalidateProfile();
           }}
         />
       )}
@@ -459,7 +465,7 @@ export function EmployeeProfilePage() {
           onClose={lifecycleModal.close}
           onSubmit={async (payload) => {
             await employeeService.transitionLifecycle(employee.id, payload);
-            await Promise.all([reloadProfile(), employees.loadEmployees(), dashboard.refresh()]);
+            await invalidateProfile();
           }}
         />
       )}

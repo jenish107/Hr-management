@@ -1,39 +1,59 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Laptop } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
-import { api } from '../../services/api';
-
-interface Asset { id: number; name: string; category: string; serialNumber: string; purchasePrice: number; status: string; assignedToName?: string | null; }
+import { enterpriseService, type AssetItem } from '../../services/enterpriseService';
 
 export function AssetsPage() {
   const { hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canManage = hasPermission('asset.manage');
-  const [assets, setAssets] = useState<Asset[]>([]);
   const [name, setName] = useState('');
   const [serial, setSerial] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    api.get<Asset[]>('/api/assets').then((a) => { if (active) setAssets(a); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const assetsQuery = useQuery({
+    queryKey: queryKeys.assets,
+    queryFn: ({ signal }) => enterpriseService.getAssets(signal),
+    staleTime: STALE_TIMES.DEFAULT,
+  });
 
-  const handleAdd = async (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError(null);
-    try {
-      const created = await api.post<Asset>('/api/assets', {
-        name: name.trim(), serialNumber: serial.trim(), category: 'Laptop', purchasePrice: 1200, status: 'Available',
-      });
-      setAssets((prev) => [created, ...prev]);
+  const assets = assetsQuery.data ?? [];
+
+  const createMutation = useMutation({
+    mutationFn: (payload: {
+      name: string;
+      serialNumber: string;
+      category: string;
+      purchasePrice: number;
+      status: string;
+    }) => enterpriseService.createAsset(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData<AssetItem[]>(queryKeys.assets, (prev) => [created, ...(prev ?? [])]);
       setName('');
       setSerial('');
-    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to register asset.'); }
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : 'Unable to register asset.');
+    },
+  });
+
+  const handleAdd = (e: SubmitEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    createMutation.mutate({
+      name: name.trim(),
+      serialNumber: serial.trim(),
+      category: 'Laptop',
+      purchasePrice: 1200,
+      status: 'Available',
+    });
   };
 
   return (
@@ -46,7 +66,7 @@ export function AssetsPage() {
           <form className="form-grid" onSubmit={handleAdd}>
             <label><span>Asset Name *</span><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="MacBook Pro 16" /></label>
             <label><span>Serial Number *</span><input required value={serial} onChange={(e) => setSerial(e.target.value)} placeholder="SN-001" /></label>
-            <div className="form-actions"><Button type="submit">Register Asset</Button></div>
+            <div className="form-actions"><Button type="submit" disabled={createMutation.isPending}>Register Asset</Button></div>
           </form>
         </section>
       )}
@@ -63,4 +83,3 @@ export function AssetsPage() {
     </div>
   );
 }
-

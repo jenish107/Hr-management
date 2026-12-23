@@ -8,7 +8,7 @@ import type { Department } from '../../types/department.types';
 import { formatCurrency } from '../../utils/formatDate';
 
 export function DepartmentsPage() {
-  const { departments, employees, dashboard } = useHrApp();
+  const { departments } = useHrApp();
   const modal = useModal();
   const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
 
@@ -26,7 +26,6 @@ export function DepartmentsPage() {
     if (!window.confirm(`Delete department "${dept.name}"?`)) return;
     try {
       await departments.deleteDepartment(dept.id);
-      await dashboard.refresh();
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Unable to delete department.');
     }
@@ -111,10 +110,8 @@ export function DepartmentsPage() {
           onSave={async (form) => {
             if (editingDepartment) {
               await departments.updateDepartment(editingDepartment.id, form);
-              await Promise.all([dashboard.refresh(), employees.loadEmployees()]);
             } else {
               await departments.createDepartment(form);
-              await dashboard.refresh();
             }
           }}
         />

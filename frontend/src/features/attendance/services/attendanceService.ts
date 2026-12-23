@@ -18,12 +18,12 @@ export interface SelfAttendanceResponse {
 }
 
 export const attendanceService = {
-  getAll: (dateRange?: DateRange) => {
+  getAll: (dateRange?: DateRange, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (dateRange?.start) params.set('startDate', dateRange.start);
     if (dateRange?.end) params.set('endDate', dateRange.end);
     const query = params.toString();
-    return api.get<AttendanceRecord[]>(`/api/attendance${query ? `?${query}` : ''}`);
+    return api.get<AttendanceRecord[]>(`/api/attendance${query ? `?${query}` : ''}`, { signal });
   },
   record: (form: AttendanceFormValues) =>
     api.post<AttendanceRecord>('/api/attendance', {
@@ -61,17 +61,20 @@ export const attendanceService = {
     window.URL.revokeObjectURL(url);
   },
 
-  getOffices: () => api.get<OfficeLocation[]>('/api/attendance/offices'),
+  getOffices: (signal?: AbortSignal) =>
+    api.get<OfficeLocation[]>('/api/attendance/offices', { signal }),
   createOffice: (payload: Omit<OfficeLocation, 'id'>) =>
     api.post<OfficeLocation>('/api/attendance/offices', payload),
   deleteOffice: (id: number) => api.delete<void>(`/api/attendance/offices/${id}`),
 
-  getShifts: () => api.get<ShiftDefinition[]>('/api/attendance/shifts'),
+  getShifts: (signal?: AbortSignal) =>
+    api.get<ShiftDefinition[]>('/api/attendance/shifts', { signal }),
   createShift: (payload: Omit<ShiftDefinition, 'id'>) =>
     api.post<ShiftDefinition>('/api/attendance/shifts', payload),
   deleteShift: (id: number) => api.delete<void>(`/api/attendance/shifts/${id}`),
 
-  getCorrections: () => api.get<AttendanceCorrection[]>('/api/attendance/corrections'),
+  getCorrections: (signal?: AbortSignal) =>
+    api.get<AttendanceCorrection[]>('/api/attendance/corrections', { signal }),
   createCorrection: (payload: {
     date: string;
     requestedCheckInTime?: string;

@@ -1,41 +1,69 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Receipt } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
-import { api } from '../../services/api';
-
-interface Expense { id: number; employeeName: string; category: string; amount: number; currency: string; description: string; status: string; }
+import { enterpriseService, type ExpenseItem } from '../../services/enterpriseService';
 
 export function ExpensesPage() {
   const { user, hasPermission } = useAuth();
+  const queryClient = useQueryClient();
   const canApprove = hasPermission('expense.approve');
-  const [expenses, setExpenses] = useState<Expense[]>([]);
   const [amount, setAmount] = useState(100);
   const [desc, setDesc] = useState('');
   const [category, setCategory] = useState('Travel');
 
-  useEffect(() => {
-    let active = true;
-    api.get<Expense[]>('/api/expenses').then((e) => { if (active) setExpenses(e); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const expensesQuery = useQuery({
+    queryKey: queryKeys.expenses,
+    queryFn: ({ signal }) => enterpriseService.getExpenses(signal),
+    staleTime: STALE_TIMES.MEDIUM,
+  });
 
-  const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
+  const expenses = expensesQuery.data ?? [];
+
+  const createMutation = useMutation({
+    mutationFn: (payload: {
+      employeeId: number;
+      employeeName: string;
+      category: string;
+      amount: number;
+      currency: string;
+      description: string;
+    }) => enterpriseService.createExpense(payload),
+    onSuccess: (created) => {
+      queryClient.setQueryData<ExpenseItem[]>(queryKeys.expenses, (prev) => [
+        created,
+        ...(prev ?? []),
+      ]);
+      setDesc('');
+    },
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: 'Approved' | 'Rejected' }) =>
+      enterpriseService.reviewExpense(id, status),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<ExpenseItem[]>(queryKeys.expenses, (prev) =>
+        (prev ?? []).map((x) => (x.id === updated.id ? updated : x)),
+      );
+    },
+  });
+
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const created = await api.post<Expense>('/api/expenses', {
-      employeeId: user?.employeeId ?? 1, employeeName: user?.fullName ?? 'Employee',
-      category, amount, currency: 'USD', description: desc.trim(),
+    createMutation.mutate({
+      employeeId: user?.employeeId ?? 1,
+      employeeName: user?.fullName ?? 'Employee',
+      category,
+      amount,
+      currency: 'USD',
+      description: desc.trim(),
     });
-    setExpenses((prev) => [created, ...prev]);
-    setDesc('');
-  };
-
-  const handleReview = async (id: number, status: 'Approved' | 'Rejected') => {
-    const updated = await api.patch<Expense>(`/api/expenses/${id}/review?status=${status}`, {});
-    setExpenses((prev) => prev.map((x) => (x.id === id ? updated : x)));
   };
 
   return (
@@ -47,7 +75,7 @@ export function ExpensesPage() {
           <label><span>Category</span><input value={category} onChange={(e) => setCategory(e.target.value)} /></label>
           <label><span>Amount (USD)</span><input type="number" min={1} step="0.01" required value={amount} onChange={(e) => setAmount(Number(e.target.value))} /></label>
           <label className="form-full"><span>Description *</span><input required value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
-          <div className="form-actions"><Button type="submit">Submit Claim</Button></div>
+          <div className="form-actions"><Button type="submit" disabled={createMutation.isPending}>Submit Claim</Button></div>
         </form>
       </section>
       <section className="card">
@@ -64,8 +92,8 @@ export function ExpensesPage() {
                   <td className="text-right">
                     {ex.status === 'Pending' && (
                       <div style={{ display: 'inline-flex', gap: 6 }}>
-                        <Button size="sm" onClick={() => void handleReview(ex.id, 'Approved')}>Approve</Button>
-                        <Button size="sm" variant="secondary" onClick={() => void handleReview(ex.id, 'Rejected')}>Reject</Button>
+                        <Button size="sm" onClick={() => reviewMutation.mutate({ id: ex.id, status: 'Approved' })}>Approve</Button>
+                        <Button size="sm" variant="secondary" onClick={() => reviewMutation.mutate({ id: ex.id, status: 'Rejected' })}>Reject</Button>
                       </div>
                     )}
                   </td>
@@ -78,4 +106,3 @@ export function ExpensesPage() {
     </div>
   );
 }
-

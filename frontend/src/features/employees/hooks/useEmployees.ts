@@ -1,56 +1,40 @@
-import { useCallback, useEffect, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useState } from 'react';
+import { STALE_TIMES } from '../../../config/queryClient';
+import { queryKeys } from '../../../config/queryKeys';
 import { useDebounce } from '../../../hooks/useDebounce';
-import type {
-  Employee,
-  EmployeeFormValues,
-  EmployeeStatus,
-} from '../../../types/employee.types';
+import type { EmployeeFormValues, EmployeeStatus } from '../../../types/employee.types';
 import { employeeService } from '../services/employeeService';
 
-export function useEmployees() {
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(0);
-  const [totalPages, setTotalPages] = useState<number>(1);
+export function useEmployees(enabled = true) {
+  const queryClient = useQueryClient();
+
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSizeState] = useState<number>(20);
-
   const [search, setSearchState] = useState<string>('');
   const [departmentFilter, setDepartmentFilterState] = useState<string>('');
   const [statusFilter, setStatusFilterState] = useState<EmployeeStatus | ''>('');
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
 
   const debouncedSearch = useDebounce(search, 250);
 
-  useEffect(() => {
-    let active = true;
-    employeeService
-      .getAll({
-        search: debouncedSearch,
-        departmentId: departmentFilter,
-        status: statusFilter,
-        page,
-        pageSize,
-      })
-      .then((data) => {
-        if (!active) return;
-        setEmployees(data.items);
-        setTotalCount(data.totalCount);
-        setTotalPages(data.totalPages);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Failed to load employees.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [debouncedSearch, departmentFilter, statusFilter, page, pageSize, reloadTick]);
+  const queryParams = useMemo(
+    () => ({
+      search: debouncedSearch,
+      departmentId: departmentFilter,
+      status: statusFilter,
+      page,
+      pageSize,
+    }),
+    [debouncedSearch, departmentFilter, statusFilter, page, pageSize],
+  );
+
+  const query = useQuery({
+    queryKey: queryKeys.employees.list(queryParams),
+    queryFn: ({ signal }) => employeeService.getAll(queryParams, signal),
+    enabled,
+    staleTime: STALE_TIMES.DEFAULT,
+    placeholderData: keepPreviousData,
+  });
 
   const setSearch = useCallback((val: string) => {
     setSearchState(val);
@@ -73,42 +57,60 @@ export function useEmployees() {
   }, []);
 
   const loadEmployees = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+  }, [queryClient]);
+
+  const createMutation = useMutation({
+    mutationFn: (form: EmployeeFormValues) => employeeService.create(form),
+    onSuccess: () => {
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.departments.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, form }: { id: number; form: EmployeeFormValues }) =>
+      employeeService.update(id, form),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.employees.detail(variables.id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.departments.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => employeeService.remove(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.employees.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.departments.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.summary });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.attendance.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.leaves.all });
+    },
+  });
 
   const createEmployee = useCallback(
-    async (form: EmployeeFormValues) => {
-      const created = await employeeService.create(form);
-      setPage(1);
-      await loadEmployees();
-      return created;
-    },
-    [loadEmployees],
+    (form: EmployeeFormValues) => createMutation.mutateAsync(form),
+    [createMutation],
   );
 
   const updateEmployee = useCallback(
-    async (id: number, form: EmployeeFormValues) => {
-      const updated = await employeeService.update(id, form);
-      await loadEmployees();
-      return updated;
-    },
-    [loadEmployees],
+    (id: number, form: EmployeeFormValues) => updateMutation.mutateAsync({ id, form }),
+    [updateMutation],
   );
 
   const deleteEmployee = useCallback(
-    async (id: number) => {
-      await employeeService.remove(id);
-      await loadEmployees();
-    },
-    [loadEmployees],
+    (id: number) => deleteMutation.mutateAsync(id),
+    [deleteMutation],
   );
 
   return {
-    employees,
-    totalCount,
-    totalPages,
+    employees: query.data?.items ?? [],
+    totalCount: query.data?.totalCount ?? 0,
+    totalPages: query.data?.totalPages ?? 1,
     page,
     setPage,
     pageSize,
@@ -119,8 +121,8 @@ export function useEmployees() {
     setDepartmentFilter,
     statusFilter,
     setStatusFilter,
-    loading,
-    error,
+    loading: query.isPending && enabled,
+    error: query.error instanceof Error ? query.error.message : null,
     loadEmployees,
     createEmployee,
     updateEmployee,

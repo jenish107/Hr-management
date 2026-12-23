@@ -1,3 +1,4 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircle2,
   Clock,
@@ -7,13 +8,15 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { DatePicker } from '../../components/common/DatePicker';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { STALE_TIMES } from '../../config/queryClient';
+import { queryKeys } from '../../config/queryKeys';
 import { AttendanceModal } from '../../features/attendance/components/AttendanceModal';
 import { attendanceService } from '../../features/attendance/services/attendanceService';
 import { useAuth } from '../../hooks/useAuth';
@@ -49,6 +52,7 @@ export function AttendancePage() {
   const canManage = hasPermission('attendance.manage');
   const canApprove = hasPermission('attendance.approve');
   const { attendance, employees, dashboard } = useHrApp();
+  const queryClient = useQueryClient();
   const modal = useModal();
 
   const [tab, setTab] = useState<AttendanceTab>('my');
@@ -59,9 +63,30 @@ export function AttendancePage() {
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const [offices, setOffices] = useState<OfficeLocation[]>([]);
-  const [shifts, setShifts] = useState<ShiftDefinition[]>([]);
-  const [corrections, setCorrections] = useState<AttendanceCorrection[]>([]);
+  const officesQuery = useQuery({
+    queryKey: queryKeys.attendance.offices,
+    queryFn: ({ signal }) => attendanceService.getOffices(signal),
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const shiftsQuery = useQuery({
+    queryKey: queryKeys.attendance.shifts,
+    queryFn: ({ signal }) => attendanceService.getShifts(signal),
+    enabled: tab === 'shifts' || tab === 'my',
+    staleTime: STALE_TIMES.STATIC,
+  });
+
+  const correctionsQuery = useQuery({
+    queryKey: queryKeys.attendance.corrections,
+    queryFn: ({ signal }) => attendanceService.getCorrections(signal),
+    enabled: tab === 'corrections',
+    staleTime: STALE_TIMES.MEDIUM,
+  });
+
+  const offices = officesQuery.data ?? [];
+  const shifts = shiftsQuery.data ?? [];
+  const corrections = correctionsQuery.data ?? [];
+  const effectiveOfficeId = selectedOfficeId || (offices[0] ? String(offices[0].id) : '');
 
   const [corrDate, setCorrDate] = useState(getTodayIsoDate());
   const [corrIn, setCorrIn] = useState('09:00');
@@ -94,24 +119,6 @@ export function AttendancePage() {
     isActive: true,
   });
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      attendanceService.getOffices().catch(() => []),
-      attendanceService.getShifts().catch(() => []),
-      attendanceService.getCorrections().catch(() => []),
-    ]).then(([off, sh, cor]) => {
-      if (!active) return;
-      setOffices(off);
-      if (off.length > 0) setSelectedOfficeId(String(off[0].id));
-      setShifts(sh);
-      setCorrections(cor);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const todayIso = getTodayIsoDate();
   const myEmployee = employees.employees.find(
     (emp) => emp.id === user?.employeeId || emp.email.toLowerCase() === (user?.email.toLowerCase() ?? ''),
@@ -123,7 +130,7 @@ export function AttendancePage() {
 
   const readGpsPayload = async () => {
     if (method !== 'GPS') {
-      return { method, officeLocationId: selectedOfficeId ? Number(selectedOfficeId) : null };
+      return { method, officeLocationId: effectiveOfficeId ? Number(effectiveOfficeId) : null };
     }
     if (!navigator.geolocation) {
       return { method, permissionDenied: true };
@@ -140,7 +147,7 @@ export function AttendancePage() {
         (pos) =>
           resolve({
             method,
-            officeLocationId: selectedOfficeId ? Number(selectedOfficeId) : null,
+            officeLocationId: effectiveOfficeId ? Number(effectiveOfficeId) : null,
             latitude: pos.coords.latitude,
             longitude: pos.coords.longitude,
             accuracyMeters: pos.coords.accuracy,
@@ -219,15 +226,18 @@ export function AttendancePage() {
         requestedStatus: corrStatus,
         reason: corrReason.trim(),
       });
-      setCorrections((prev) => [
-        {
-          ...created,
-          employeeName: myEmployee?.fullName ?? user?.fullName ?? 'Me',
-          employeeCode: myEmployee?.employeeCode ?? '',
-          departmentName: myEmployee?.departmentName ?? '',
-        },
-        ...prev,
-      ]);
+      queryClient.setQueryData<AttendanceCorrection[]>(
+        queryKeys.attendance.corrections,
+        (prev) => [
+          {
+            ...created,
+            employeeName: myEmployee?.fullName ?? user?.fullName ?? 'Me',
+            employeeCode: myEmployee?.employeeCode ?? '',
+            departmentName: myEmployee?.departmentName ?? '',
+          },
+          ...(prev ?? []),
+        ],
+      );
       setCorrReason('');
       setNotice('Correction request submitted for approval.');
     } catch (err) {
@@ -239,8 +249,12 @@ export function AttendancePage() {
     setError(null);
     try {
       const updated = await attendanceService.reviewCorrection(id, { status });
-      setCorrections((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, status: updated.status, reviewedByName: updated.reviewedByName } : c)),
+      queryClient.setQueryData<AttendanceCorrection[]>(
+        queryKeys.attendance.corrections,
+        (prev) =>
+          (prev ?? []).map((c) =>
+            c.id === id ? { ...c, status: updated.status, reviewedByName: updated.reviewedByName } : c,
+          ),
       );
       if (status === 'Approved') {
         await attendance.loadAttendance();
@@ -262,7 +276,10 @@ export function AttendancePage() {
         isDefault: false,
         isActive: true,
       });
-      setShifts((prev) => [...prev, created]);
+      queryClient.setQueryData<ShiftDefinition[]>(queryKeys.attendance.shifts, (prev) => [
+        ...(prev ?? []),
+        created,
+      ]);
       setNewShift({ ...newShift, name: '', code: '' });
       setNotice(`Shift "${created.name}" created.`);
     } catch (err) {
@@ -279,7 +296,10 @@ export function AttendancePage() {
         name: newOffice.name.trim(),
         address: newOffice.address.trim(),
       });
-      setOffices((prev) => [...prev, created]);
+      queryClient.setQueryData<OfficeLocation[]>(queryKeys.attendance.offices, (prev) => [
+        ...(prev ?? []),
+        created,
+      ]);
       setNewOffice({ ...newOffice, name: '', address: '' });
       setNotice(`Office "${created.name}" added.`);
     } catch (err) {
@@ -365,7 +385,7 @@ export function AttendancePage() {
               <label>
                 <span>Office Location</span>
                 <Select
-                  value={selectedOfficeId}
+                  value={effectiveOfficeId}
                   onChange={setSelectedOfficeId}
                   ariaLabel="Office location"
                   options={offices.map((o) => ({
