@@ -8,21 +8,29 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HrManagement.Backend.Controllers;
 
-// === Phase 13: Notifications ===
+// === Phase 13 / E: Notifications & Real-Time SSE ===
 [ApiController]
 [Authorize]
 [Route("api/notifications")]
-public class NotificationsController(PlatformModulesService service) : ControllerBase
+public class NotificationsController(
+    PlatformModulesService service,
+    NotificationStreamService streamService) : ControllerBase
 {
     [HttpGet]
-    public IActionResult GetMine()
+    public IActionResult GetMine([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         var uid = GetUserId();
         return Ok(new
         {
             unreadCount = service.GetUnreadCount(uid),
-            items = service.GetUserNotifications(uid)
+            items = service.GetUserNotifications(uid, page, pageSize)
         });
+    }
+
+    [HttpGet("unread-count")]
+    public IActionResult GetUnreadCount()
+    {
+        return Ok(new { unreadCount = service.GetUnreadCount(GetUserId()) });
     }
 
     [HttpPatch("{id:int}/read")]
@@ -32,8 +40,80 @@ public class NotificationsController(PlatformModulesService service) : Controlle
         return updated is null ? NotFound() : Ok(updated);
     }
 
+    [HttpPatch("read-all")]
     [HttpPost("read-all")]
     public IActionResult MarkAllRead() => Ok(new { updated = service.MarkAllRead(GetUserId()) });
+
+    [HttpDelete("{id:int}")]
+    public IActionResult Delete(int id)
+    {
+        return service.DeleteNotification(id, GetUserId()) ? Ok(new { deleted = true }) : NotFound();
+    }
+
+    [HttpGet("stream")]
+    public async Task Stream(CancellationToken cancellationToken)
+    {
+        // Strictly derive user identity from authenticated claims (never query params).
+        var uid = GetUserId();
+        if (uid <= 0)
+        {
+            Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+
+        Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
+        Response.Headers["Cache-Control"] = "no-cache, no-store";
+        Response.Headers["Connection"] = "keep-alive";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        var (connectionId, reader) = streamService.Subscribe(uid);
+        try
+        {
+            await Response.WriteAsync("event: connected\ndata: {\"status\":\"ok\"}\n\n", cancellationToken);
+            await Response.Body.FlushAsync(cancellationToken);
+
+            var jsonOptions = new System.Text.Json.JsonSerializerOptions
+            {
+                PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+            };
+
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                heartbeatCts.CancelAfter(TimeSpan.FromSeconds(25));
+
+                try
+                {
+                    if (await reader.WaitToReadAsync(heartbeatCts.Token))
+                    {
+                        while (reader.TryRead(out var notification))
+                        {
+                            var json = System.Text.Json.JsonSerializer.Serialize(notification, jsonOptions);
+                            await Response.WriteAsync($"event: notification\ndata: {json}\n\n", cancellationToken);
+                        }
+                        await Response.Body.FlushAsync(cancellationToken);
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await Response.WriteAsync(": heartbeat\n\n", cancellationToken);
+                    await Response.Body.FlushAsync(cancellationToken);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal client disconnect.
+        }
+        finally
+        {
+            streamService.Unsubscribe(uid, connectionId);
+        }
+    }
 
     [HttpPost("send")]
     [HasPermission(PermissionKeys.SettingsManage)]
@@ -108,6 +188,10 @@ public class DocumentsController(PlatformModulesService service, HrDataStore sto
         if (error is not null) return BadRequest(new { message = error });
 
         RecruitmentController.Audit(User, store, "document.uploaded", "Documents", "Document", doc!.Id.ToString(), new { doc.OriginalFileName, doc.Category, doc.SizeBytes });
+        if (employeeId.HasValue)
+        {
+            service.NotifyEmployeeSafe(employeeId.Value, "New Document Uploaded", $"A new document ({doc.Category}) has been uploaded to your profile.", "Documents", doc.Id, "/documents");
+        }
         return Ok(doc);
     }
 

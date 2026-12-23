@@ -23,6 +23,7 @@ builder.Services.AddSingleton<ApprovalWorkflowService>();
 builder.Services.AddSingleton<LeaveManagementService>();
 builder.Services.AddSingleton<PayrollService>();
 builder.Services.AddSingleton<EnterpriseModulesService>();
+builder.Services.AddSingleton<NotificationStreamService>();
 builder.Services.AddSingleton<PlatformModulesService>();
 builder.Services.AddSingleton<OnboardingService>();
 builder.Services.AddSingleton<OffboardingService>();

@@ -11,7 +11,10 @@ namespace HrManagement.Backend.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/helpdesk")]
-public class HelpdeskController(HelpdeskService service, HrDataStore store) : ControllerBase
+public class HelpdeskController(
+    HelpdeskService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.HelpdeskView)]
@@ -95,6 +98,8 @@ public class HelpdeskController(HelpdeskService service, HrDataStore store) : Co
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("helpdesk.ticket_assigned", "HelpdeskTicket", id.ToString(), new { request.AssignedToEmployeeId, updated!.AssignedToName });
+        notifications.NotifyEmployeeSafe(request.AssignedToEmployeeId, "Ticket Assigned", $"Helpdesk ticket {updated.TicketNumber} has been assigned to you.", "Helpdesk", updated.Id, $"/helpdesk/{updated.Id}");
+        notifications.NotifyUserSafe(updated.CreatedByUserId, "Ticket Assigned", $"Your ticket {updated.TicketNumber} has been assigned to HR.", "Helpdesk", updated.Id, $"/helpdesk/{updated.Id}");
         return Ok(updated);
     }
 
@@ -113,6 +118,15 @@ public class HelpdeskController(HelpdeskService service, HrDataStore store) : Co
         var name = User.FindFirstValue(ClaimTypes.Name) ?? "User";
         var (msg, error, statusCode) = service.AddMessage(id, request, actor.UserId, name, actor.Role, isInternalNote: false);
         if (error is not null) return StatusCode(statusCode, new { message = error });
+
+        if (ticket.CreatedByUserId != actor.UserId)
+        {
+            notifications.NotifyUserSafe(ticket.CreatedByUserId, "New Helpdesk Reply", $"There is a new reply on ticket {ticket.TicketNumber}.", "Helpdesk", ticket.Id, $"/helpdesk/{ticket.Id}");
+        }
+        else if (ticket.AssignedToEmployeeId.HasValue)
+        {
+            notifications.NotifyEmployeeSafe(ticket.AssignedToEmployeeId.Value, "New Helpdesk Reply", $"Employee replied on ticket {ticket.TicketNumber}.", "Helpdesk", ticket.Id, $"/helpdesk/{ticket.Id}");
+        }
 
         return Ok(msg);
     }
@@ -141,6 +155,7 @@ public class HelpdeskController(HelpdeskService service, HrDataStore store) : Co
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("helpdesk.status_updated", "HelpdeskTicket", id.ToString(), new { status = updated!.Status.ToString() });
+        notifications.NotifyUserSafe(updated.CreatedByUserId, "Ticket Status Updated", $"Ticket {updated.TicketNumber} is now {updated.Status}.", "Helpdesk", updated.Id, $"/helpdesk/{updated.Id}");
         return Ok(updated);
     }
 
@@ -174,6 +189,7 @@ public class HelpdeskController(HelpdeskService service, HrDataStore store) : Co
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("helpdesk.ticket_closed", "HelpdeskTicket", id.ToString(), new { updated!.Status });
+        notifications.NotifyUserSafe(updated.CreatedByUserId, "Ticket Closed", $"Your helpdesk ticket {updated.TicketNumber} has been closed.", "Helpdesk", updated.Id, $"/helpdesk/{updated.Id}", "Success");
         return Ok(updated);
     }
 

@@ -11,7 +11,10 @@ namespace HrManagement.Backend.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/offboarding")]
-public class OffboardingController(OffboardingService service, HrDataStore store) : ControllerBase
+public class OffboardingController(
+    OffboardingService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.OffboardingView)]
@@ -90,6 +93,8 @@ public class OffboardingController(OffboardingService service, HrDataStore store
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("offboarding.submitted_for_approval", "OffboardingRecord", id.ToString(), new { updated!.ApprovalInstanceId });
+        var emp = store.GetEmployeeById(updated.EmployeeId);
+        notifications.NotifyEmployeeSafe(emp?.ManagerId, "Offboarding Approval Needed", "A resignation request has been submitted for review.", "Offboarding", updated.Id, $"/offboarding/{updated.Id}");
         return Ok(updated);
     }
 
@@ -105,6 +110,7 @@ public class OffboardingController(OffboardingService service, HrDataStore store
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit($"offboarding.{request.Action.ToString().ToLowerInvariant()}", "OffboardingRecord", id.ToString(), new { updated!.Status, request.Comment });
+        notifications.NotifyEmployeeSafe(updated.EmployeeId, "Offboarding Request Updated", $"Your offboarding request status is now {updated.Status}.", "Offboarding", updated.Id, $"/offboarding/{updated.Id}");
         return Ok(updated);
     }
 

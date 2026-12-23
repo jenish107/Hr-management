@@ -11,7 +11,10 @@ namespace HrManagement.Backend.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/onboarding")]
-public class OnboardingController(OnboardingService service, HrDataStore store) : ControllerBase
+public class OnboardingController(
+    OnboardingService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.OnboardingView)]
@@ -91,6 +94,7 @@ public class OnboardingController(OnboardingService service, HrDataStore store) 
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("onboarding.submitted_for_approval", "OnboardingRecord", id.ToString(), new { updated!.ApprovalInstanceId });
+        notifications.NotifyEmployeeSafe(updated.ManagerId, "Onboarding Submitted", "An onboarding request is awaiting HR approval.", "Onboarding", updated.Id, $"/onboarding/{updated.Id}");
         return Ok(updated);
     }
 
@@ -106,6 +110,7 @@ public class OnboardingController(OnboardingService service, HrDataStore store) 
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit($"onboarding.{request.Action.ToString().ToLowerInvariant()}", "OnboardingRecord", id.ToString(), new { updated!.Status, request.Comment });
+        notifications.NotifyUserSafe(updated.CreatedByUserId, "Onboarding Reviewed", $"Onboarding record #{updated.Id} was {request.Action.ToString().ToLowerInvariant()}.", "Onboarding", updated.Id, $"/onboarding/{updated.Id}");
         return Ok(updated);
     }
 
@@ -177,6 +182,7 @@ public class OnboardingController(OnboardingService service, HrDataStore store) 
         if (error is not null) return StatusCode(statusCode, new { message = error });
 
         Audit("onboarding.completed_employee_created", "OnboardingRecord", id.ToString(), new { createdEmployeeId = employee!.Id, employee.EmployeeCode });
+        notifications.NotifyEmployeeSafe(record!.ManagerId, "Onboarding Completed", "A new team member onboarding has been completed.", "Onboarding", record.Id, $"/onboarding/{record.Id}", "Success");
         return Ok(new { record, employee });
     }
 

@@ -12,7 +12,10 @@ namespace HrManagement.Backend.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/performance")]
-public class PerformanceController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
+public class PerformanceController(
+    EnterpriseModulesService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet("goals")]
     [HasPermission(PermissionKeys.PerformanceView)]
@@ -42,7 +45,9 @@ public class PerformanceController(EnterpriseModulesService service, HrDataStore
                 return Forbid();
             }
         }
-        return Ok(service.CreateGoal(goal));
+        var created = service.CreateGoal(goal);
+        notifications.NotifyEmployeeSafe(created.EmployeeId, "New Goal Assigned", "A new performance goal has been added to your profile.", "Performance", created.Id, "/performance");
+        return Ok(created);
     }
 
     [HttpPatch("goals/{id:int}/progress")]
@@ -143,7 +148,10 @@ public class RecruitmentController(EnterpriseModulesService service, HrDataStore
 [ApiController]
 [Authorize]
 [Route("api/training")]
-public class TrainingController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
+public class TrainingController(
+    EnterpriseModulesService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet("programs")]
     public ActionResult<IEnumerable<TrainingProgram>> GetPrograms() => Ok(service.GetTrainingPrograms());
@@ -174,7 +182,9 @@ public class TrainingController(EnterpriseModulesService service, HrDataStore st
         }
 
         var (e, err) = service.EnrollEmployee(programId, employeeId, employeeName);
-        return err is not null ? Conflict(new { message = err }) : Ok(e);
+        if (err is not null) return Conflict(new { message = err });
+        notifications.NotifyEmployeeSafe(employeeId, "Training Enrollment", "You have been enrolled in a new training program.", "Training", programId, "/training");
+        return Ok(e);
     }
 
     [HttpPatch("enrollments/{id:int}/progress")]
@@ -202,7 +212,10 @@ public class TrainingController(EnterpriseModulesService service, HrDataStore st
 [ApiController]
 [Authorize]
 [Route("api/assets")]
-public class AssetsController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
+public class AssetsController(
+    EnterpriseModulesService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet]
     public ActionResult<IEnumerable<CompanyAsset>> GetAssets()
@@ -232,6 +245,7 @@ public class AssetsController(EnterpriseModulesService service, HrDataStore stor
         var (updated, err) = service.AssignAssetAtomic(id, employeeId, employeeName, notes);
         if (err is not null) return Conflict(new { message = err });
         RecruitmentController.Audit(User, store, "asset.assigned", "Assets", "Asset", id.ToString(), new { employeeId, employeeName });
+        notifications.NotifyEmployeeSafe(employeeId, "Asset Assigned", $"Company asset {updated!.Name} has been assigned to you.", "Assets", updated.Id, "/assets");
         return Ok(updated);
     }
 
@@ -250,7 +264,10 @@ public class AssetsController(EnterpriseModulesService service, HrDataStore stor
 [ApiController]
 [Authorize]
 [Route("api/expenses")]
-public class ExpensesController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
+public class ExpensesController(
+    EnterpriseModulesService service,
+    HrDataStore store,
+    PlatformModulesService notifications) : ControllerBase
 {
     [HttpGet]
     public ActionResult<IEnumerable<ExpenseClaim>> GetAll()
@@ -294,6 +311,7 @@ public class ExpensesController(EnterpriseModulesService service, HrDataStore st
         if (err is not null) return StatusCode(code, new { message = err });
         if (updated is null) return NotFound();
         RecruitmentController.Audit(User, store, $"expense.{status.ToString().ToLowerInvariant()}", "Expenses", "ExpenseClaim", id.ToString(), new { status = status.ToString(), comment });
+        notifications.NotifyEmployeeSafe(updated.EmployeeId, "Expense Claim Updated", $"Your expense claim status is now {status}.", "Expenses", updated.Id, "/expenses");
         return Ok(updated);
     }
 }

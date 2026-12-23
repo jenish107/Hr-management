@@ -1,6 +1,6 @@
-import { Bell, LogOut, Menu, Moon, RefreshCw, Sun } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { LogOut, Menu, Moon, RefreshCw, Sun } from 'lucide-react';
 import { appConfig } from '../../../config/appConfig';
+import { NotificationBell } from '../../../features/notifications/components/NotificationBell';
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../hooks/useTheme';
 import { Button } from '../../common/Button';
@@ -33,14 +33,7 @@ export function Header({ title, onRefresh, onOpenMobileMenu }: HeaderProps) {
       </div>
 
       <div className="topbar-actions">
-        <Link
-          to="/notifications"
-          className="icon-btn topbar-icon-link"
-          title="Notifications"
-          aria-label="Notifications"
-        >
-          <Bell size={16} aria-hidden="true" />
-        </Link>
+        <NotificationBell />
 
         <Button
           variant="secondary"

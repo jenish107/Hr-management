@@ -12,7 +12,10 @@ public class NotificationRecord
     public int RecipientUserId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
+    public string Type { get; set; } = "Info";
     public string Category { get; set; } = "System";
+    public string Module { get; set; } = "System";
+    public int? ReferenceId { get; set; }
     public string? LinkUrl { get; set; }
     public bool IsRead { get; set; }
     public DateTime? ReadAtUtc { get; set; }

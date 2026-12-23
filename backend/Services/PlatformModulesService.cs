@@ -9,6 +9,7 @@ namespace HrManagement.Backend.Services;
 public sealed class PlatformModulesService
 {
     private readonly HrDataStore _store;
+    private readonly NotificationStreamService _streamService;
     private readonly string _documentRoot;
     private readonly IMongoCollection<NotificationRecord> _notifications;
     private readonly IMongoCollection<AnnouncementRecord> _announcements;
@@ -33,9 +34,11 @@ public sealed class PlatformModulesService
     public PlatformModulesService(
         IOptions<MongoDbSettings> options,
         HrDataStore store,
+        NotificationStreamService streamService,
         IWebHostEnvironment env)
     {
         _store = store;
+        _streamService = streamService;
         _documentRoot = Path.Combine(env.ContentRootPath, "App_Data", "documents");
         Directory.CreateDirectory(_documentRoot);
 
@@ -66,6 +69,9 @@ public sealed class PlatformModulesService
             _notifications.Indexes.CreateOne(new CreateIndexModel<NotificationRecord>(
                 Builders<NotificationRecord>.IndexKeys.Ascending(n => n.RecipientUserId).Descending(n => n.CreatedAtUtc),
                 new CreateIndexOptions { Name = "ix_notif_user_created" }));
+            _notifications.Indexes.CreateOne(new CreateIndexModel<NotificationRecord>(
+                Builders<NotificationRecord>.IndexKeys.Ascending(n => n.RecipientUserId).Ascending(n => n.IsRead),
+                new CreateIndexOptions { Name = "ix_notif_user_read" }));
             _documents.Indexes.CreateOne(new CreateIndexModel<DocumentMetadata>(
                 Builders<DocumentMetadata>.IndexKeys.Ascending(d => d.EmployeeId).Ascending(d => d.Category),
                 new CreateIndexOptions { Name = "ix_docs_emp_cat" }));
@@ -73,29 +79,116 @@ public sealed class PlatformModulesService
         catch { }
     }
 
-    // === Phase 13: Notifications ===
-    public NotificationRecord CreateNotification(int recipientUserId, string title, string message, string category = "System", string? linkUrl = null)
+    // === Phase 13 / E: Notifications (persist first, then broadcast over SSE) ===
+    public NotificationRecord CreateNotification(
+        int recipientUserId,
+        string title,
+        string message,
+        string category = "System",
+        string? linkUrl = null,
+        string module = "System",
+        int? referenceId = null,
+        string type = "Info")
     {
+        if (recipientUserId <= 0)
+            throw new ArgumentOutOfRangeException(nameof(recipientUserId));
+
+        var trimmedTitle = title.Trim();
+        var trimmedMessage = message.Trim();
+
+        // Lightweight duplicate suppression within 10 seconds
+        var cutoff = DateTime.UtcNow.AddSeconds(-10);
+        var existing = _notifications.Find(n =>
+            n.RecipientUserId == recipientUserId &&
+            n.Title == trimmedTitle &&
+            n.Message == trimmedMessage &&
+            n.Module == module &&
+            n.ReferenceId == referenceId &&
+            n.CreatedAtUtc >= cutoff).FirstOrDefault();
+
+        if (existing is not null)
+            return existing;
+
         var rec = new NotificationRecord
         {
             Id = _store.AllocateNextId("notifications"),
             RecipientUserId = recipientUserId,
-            Title = title.Trim(),
-            Message = message.Trim(),
+            Title = trimmedTitle,
+            Message = trimmedMessage,
+            Type = type,
             Category = category,
+            Module = module,
+            ReferenceId = referenceId,
             LinkUrl = linkUrl,
             IsRead = false,
             CreatedAtUtc = DateTime.UtcNow
         };
+
+        // 1. Persist to MongoDB first so disconnected clients never lose notifications.
         _notifications.InsertOne(rec);
+        // 2. Broadcast to live SSE connections for this user.
+        _streamService.Publish(rec);
         return rec;
     }
 
-    public List<NotificationRecord> GetUserNotifications(int userId) =>
-        _notifications.Find(n => n.RecipientUserId == userId)
+    public void NotifyEmployeeSafe(
+        int? employeeId,
+        string title,
+        string message,
+        string module,
+        int? referenceId = null,
+        string? linkUrl = null,
+        string type = "Info")
+    {
+        try
+        {
+            if (!employeeId.HasValue || employeeId.Value <= 0) return;
+            var emp = _store.GetEmployeeById(employeeId.Value);
+            if (emp is null) return;
+            var user = _store.FindUserByEmail(emp.Email);
+            if (user is null || !user.IsActive) return;
+
+            CreateNotification(user.Id, title, message, module, linkUrl, module, referenceId, type);
+        }
+        catch { /* Notifications must never break core HR transactions. */ }
+    }
+
+    public void NotifyUserSafe(
+        int? userId,
+        string title,
+        string message,
+        string module,
+        int? referenceId = null,
+        string? linkUrl = null,
+        string type = "Info")
+    {
+        try
+        {
+            if (!userId.HasValue || userId.Value <= 0) return;
+            var user = _store.FindUserById(userId.Value);
+            if (user is null || !user.IsActive) return;
+
+            CreateNotification(user.Id, title, message, module, linkUrl, module, referenceId, type);
+        }
+        catch { /* Notifications must never break core HR transactions. */ }
+    }
+
+    public List<NotificationRecord> GetUserNotifications(int userId, int page = 1, int pageSize = 50)
+    {
+        var safePage = Math.Max(1, page);
+        var safeSize = Math.Clamp(pageSize, 1, 100);
+        return _notifications.Find(n => n.RecipientUserId == userId)
             .SortByDescending(n => n.CreatedAtUtc)
-            .Limit(50)
+            .Skip((safePage - 1) * safeSize)
+            .Limit(safeSize)
             .ToList();
+    }
+
+    public bool DeleteNotification(int id, int userId)
+    {
+        var result = _notifications.DeleteOne(n => n.Id == id && n.RecipientUserId == userId);
+        return result.DeletedCount > 0;
+    }
 
     public int GetUnreadCount(int userId) =>
         (int)_notifications.CountDocuments(n => n.RecipientUserId == userId && !n.IsRead);
