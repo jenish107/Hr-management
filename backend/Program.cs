@@ -25,6 +25,8 @@ builder.Services.AddSingleton<PayrollService>();
 builder.Services.AddSingleton<EnterpriseModulesService>();
 builder.Services.AddSingleton<PlatformModulesService>();
 builder.Services.AddSingleton<OnboardingService>();
+builder.Services.AddSingleton<OffboardingService>();
+builder.Services.AddSingleton<HelpdeskService>();
 builder.Services.AddSingleton<EmailOtpService>();
 builder.Services.AddSingleton<TokenService>();
 

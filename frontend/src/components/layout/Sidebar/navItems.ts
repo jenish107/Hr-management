@@ -11,6 +11,8 @@ import {
   GraduationCap,
   Laptop,
   LayoutDashboard,
+  LifeBuoy,
+  LogOut,
   Receipt,
   Settings,
   Shield,
@@ -75,6 +77,20 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     icon: UserPlus,
     group: 'Workforce',
     requiredPermission: 'onboarding.view',
+  },
+  {
+    path: '/offboarding',
+    label: 'Offboarding',
+    icon: LogOut,
+    group: 'Workforce',
+    requiredPermission: 'offboarding.view',
+  },
+  {
+    path: '/helpdesk',
+    label: 'HR Helpdesk',
+    icon: LifeBuoy,
+    group: 'Workforce',
+    requiredPermission: 'helpdesk.view',
   },
 
   {

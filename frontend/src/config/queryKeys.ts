@@ -80,5 +80,18 @@ export const queryKeys = {
     list: (params: { status?: string; search?: string }) => ['onboarding', 'list', params] as const,
     detail: (id: number) => ['onboarding', 'detail', id] as const,
   },
+  offboarding: {
+    all: ['offboarding'] as const,
+    summary: ['offboarding', 'summary'] as const,
+    list: (params: { status?: string; search?: string }) => ['offboarding', 'list', params] as const,
+    detail: (id: number) => ['offboarding', 'detail', id] as const,
+  },
+  helpdesk: {
+    all: ['helpdesk'] as const,
+    summary: ['helpdesk', 'summary'] as const,
+    list: (params: { status?: string; category?: string; priority?: string; search?: string }) =>
+      ['helpdesk', 'list', params] as const,
+    detail: (id: number) => ['helpdesk', 'detail', id] as const,
+  },
 } as const;
 

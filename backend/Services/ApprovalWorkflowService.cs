@@ -105,6 +105,45 @@ public sealed class ApprovalWorkflowService
                 IsRequired = true
             });
         }
+
+        if (_workflows.CountDocuments(w => w.Module == "Offboarding") == 0)
+        {
+            var offWf = new ApprovalWorkflow
+            {
+                Id = _store.AllocateNextId("approval_workflows"),
+                Name = "Standard Offboarding Approval",
+                Module = "Offboarding",
+                Description = "Default resignation approval: Manager Review → HR Final Approval.",
+                IsActive = true,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            _workflows.InsertOne(offWf);
+
+            _steps.InsertMany([
+                new ApprovalWorkflowStep
+                {
+                    Id = _store.AllocateNextId("approval_workflow_steps"),
+                    WorkflowId = offWf.Id,
+                    StepOrder = 1,
+                    Name = "Manager Review",
+                    ApproverType = ApproverType.Role,
+                    ApproverRole = UserRole.Manager,
+                    IsParallel = false,
+                    IsRequired = true
+                },
+                new ApprovalWorkflowStep
+                {
+                    Id = _store.AllocateNextId("approval_workflow_steps"),
+                    WorkflowId = offWf.Id,
+                    StepOrder = 2,
+                    Name = "HR Final Approval",
+                    ApproverType = ApproverType.Role,
+                    ApproverRole = UserRole.HR,
+                    IsParallel = false,
+                    IsRequired = true
+                }
+            ]);
+        }
     }
 
     private void EnsureIndexes()

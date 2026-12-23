@@ -1447,22 +1447,40 @@ public class HrDataStore
         {
             var code = role.ToString();
             var existing = _roles.Find(r => r.Code == code).FirstOrDefault();
+            var extraPerms = new List<string>();
+            if (role is UserRole.SuperAdmin or UserRole.HR)
+            {
+                extraPerms.AddRange([
+                    PermissionKeys.OnboardingView, PermissionKeys.OnboardingManage,
+                    PermissionKeys.OffboardingView, PermissionKeys.OffboardingManage,
+                    PermissionKeys.OffboardingApprove, PermissionKeys.OffboardingClearance,
+                    PermissionKeys.HelpdeskView, PermissionKeys.HelpdeskCreate,
+                    PermissionKeys.HelpdeskManage, PermissionKeys.HelpdeskAssign,
+                    PermissionKeys.HelpdeskInternalNote
+                ]);
+            }
+            else if (role == UserRole.Manager)
+            {
+                extraPerms.AddRange([
+                    PermissionKeys.OnboardingView,
+                    PermissionKeys.OffboardingView, PermissionKeys.OffboardingApprove,
+                    PermissionKeys.HelpdeskView, PermissionKeys.HelpdeskCreate
+                ]);
+            }
+            else
+            {
+                extraPerms.AddRange([
+                    PermissionKeys.OnboardingView, PermissionKeys.OffboardingView,
+                    PermissionKeys.HelpdeskView, PermissionKeys.HelpdeskCreate
+                ]);
+            }
+
             if (existing is not null)
             {
-                // Idempotently grant newly introduced onboarding permissions to existing system roles.
-                var toAdd = new List<string>();
-                if (role is UserRole.SuperAdmin or UserRole.HR)
-                {
-                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingView, StringComparer.OrdinalIgnoreCase))
-                        toAdd.Add(PermissionKeys.OnboardingView);
-                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingManage, StringComparer.OrdinalIgnoreCase))
-                        toAdd.Add(PermissionKeys.OnboardingManage);
-                }
-                else
-                {
-                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingView, StringComparer.OrdinalIgnoreCase))
-                        toAdd.Add(PermissionKeys.OnboardingView);
-                }
+                // Idempotently grant newly introduced onboarding/offboarding permissions to existing system roles.
+                var toAdd = extraPerms
+                    .Where(p => !existing.Permissions.Contains(p, StringComparer.OrdinalIgnoreCase))
+                    .ToList();
 
                 if (toAdd.Count > 0)
                 {
@@ -1474,14 +1492,10 @@ public class HrDataStore
             }
 
             var seedPerms = perms.ToList();
-            if (role is UserRole.SuperAdmin or UserRole.HR)
+            foreach (var p in extraPerms)
             {
-                if (!seedPerms.Contains(PermissionKeys.OnboardingView)) seedPerms.Add(PermissionKeys.OnboardingView);
-                if (!seedPerms.Contains(PermissionKeys.OnboardingManage)) seedPerms.Add(PermissionKeys.OnboardingManage);
-            }
-            else if (!seedPerms.Contains(PermissionKeys.OnboardingView))
-            {
-                seedPerms.Add(PermissionKeys.OnboardingView);
+                if (!seedPerms.Contains(p, StringComparer.OrdinalIgnoreCase))
+                    seedPerms.Add(p);
             }
 
             _roles.InsertOne(new RoleDefinition

@@ -20,7 +20,9 @@ import {
 } from '../pages/Enterprise';
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
+import { HelpdeskDetailPage, HelpdeskPage } from '../pages/Helpdesk';
 import { NotFoundPage } from '../pages/NotFound';
+import { OffboardingDetailPage, OffboardingPage } from '../pages/Offboarding';
 import { OnboardingDetailPage, OnboardingPage } from '../pages/Onboarding';
 import { PayrollPage } from '../pages/Payroll';
 import { CompanySettingsPage } from '../pages/Settings';
@@ -103,6 +105,38 @@ export function AppRoutes() {
           element={
             <ProtectedRoute requiredPermission="onboarding.view">
               <OnboardingDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/offboarding"
+          element={
+            <ProtectedRoute requiredPermission="offboarding.view">
+              <OffboardingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/offboarding/:id"
+          element={
+            <ProtectedRoute requiredPermission="offboarding.view">
+              <OffboardingDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/helpdesk"
+          element={
+            <ProtectedRoute requiredPermission="helpdesk.view">
+              <HelpdeskPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/helpdesk/:id"
+          element={
+            <ProtectedRoute requiredPermission="helpdesk.view">
+              <HelpdeskDetailPage />
             </ProtectedRoute>
           }
         />

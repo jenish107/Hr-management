@@ -41,6 +41,17 @@ public static class PermissionKeys
     public const string OnboardingView = "onboarding.view";
     public const string OnboardingManage = "onboarding.manage";
 
+    public const string OffboardingView = "offboarding.view";
+    public const string OffboardingManage = "offboarding.manage";
+    public const string OffboardingApprove = "offboarding.approve";
+    public const string OffboardingClearance = "offboarding.clearance";
+
+    public const string HelpdeskView = "helpdesk.view";
+    public const string HelpdeskCreate = "helpdesk.create";
+    public const string HelpdeskManage = "helpdesk.manage";
+    public const string HelpdeskAssign = "helpdesk.assign";
+    public const string HelpdeskInternalNote = "helpdesk.internal_note";
+
     public const string SettingsView = "settings.view";
     public const string SettingsManage = "settings.manage";
     public const string AuditView = "audit.view";
@@ -78,6 +89,15 @@ public static class PermissionKeys
         (DocumentManage, "Documents", "Manage and verify company/employee documents"),
         (OnboardingView, "Onboarding", "View assigned or scoped employee onboarding records"),
         (OnboardingManage, "Onboarding", "Create, approve, and manage employee onboarding workflows"),
+        (OffboardingView, "Offboarding", "View own or scoped employee offboarding records"),
+        (OffboardingManage, "Offboarding", "Create, manage, and finalize employee offboarding records"),
+        (OffboardingApprove, "Offboarding", "Approve or reject employee resignation requests"),
+        (OffboardingClearance, "Offboarding", "Complete IT, Finance, HR, and Document clearance tasks"),
+        (HelpdeskView, "Helpdesk", "View own or assigned HR support tickets"),
+        (HelpdeskCreate, "Helpdesk", "Create HR support tickets"),
+        (HelpdeskManage, "Helpdesk", "View, update, resolve, and close HR support tickets"),
+        (HelpdeskAssign, "Helpdesk", "Assign HR support tickets to HR staff"),
+        (HelpdeskInternalNote, "Helpdesk", "View and add private HR internal notes on tickets"),
         (SettingsView, "Settings", "View full company settings"),
         (SettingsManage, "Settings", "Update global company settings"),
         (AuditView, "Audit", "View security and compliance audit logs"),
