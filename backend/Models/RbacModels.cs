@@ -38,6 +38,9 @@ public static class PermissionKeys
     public const string ExpenseApprove = "expense.approve";
     public const string DocumentManage = "document.manage";
 
+    public const string OnboardingView = "onboarding.view";
+    public const string OnboardingManage = "onboarding.manage";
+
     public const string SettingsView = "settings.view";
     public const string SettingsManage = "settings.manage";
     public const string AuditView = "audit.view";
@@ -73,6 +76,8 @@ public static class PermissionKeys
         (AssetManage, "Assets", "Manage company assets and assignments"),
         (ExpenseApprove, "Expenses", "Approve expense claims"),
         (DocumentManage, "Documents", "Manage and verify company/employee documents"),
+        (OnboardingView, "Onboarding", "View assigned or scoped employee onboarding records"),
+        (OnboardingManage, "Onboarding", "Create, approve, and manage employee onboarding workflows"),
         (SettingsView, "Settings", "View full company settings"),
         (SettingsManage, "Settings", "Update global company settings"),
         (AuditView, "Audit", "View security and compliance audit logs"),

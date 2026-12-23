@@ -74,5 +74,11 @@ export const queryKeys = {
     rules: ['payroll', 'rules'] as const,
     exchangeRates: ['payroll', 'exchange-rates'] as const,
   },
+  onboarding: {
+    all: ['onboarding'] as const,
+    summary: ['onboarding', 'summary'] as const,
+    list: (params: { status?: string; search?: string }) => ['onboarding', 'list', params] as const,
+    detail: (id: number) => ['onboarding', 'detail', id] as const,
+  },
 } as const;
 

@@ -30,54 +30,81 @@ public sealed class ApprovalWorkflowService
 
     private void SeedDefaultWorkflows()
     {
-        if (_workflows.CountDocuments(w => w.Module == "Leave") > 0) return;
-
-        var wf = new ApprovalWorkflow
+        if (_workflows.CountDocuments(w => w.Module == "Leave") == 0)
         {
-            Id = _store.AllocateNextId("approval_workflows"),
-            Name = "Standard Leave Approval",
-            Module = "Leave",
-            Description = "Default multi-level leave approval: Team Leader → Manager → Admin / HR.",
-            IsActive = true,
-            CreatedAtUtc = DateTime.UtcNow
-        };
-        _workflows.InsertOne(wf);
+            var wf = new ApprovalWorkflow
+            {
+                Id = _store.AllocateNextId("approval_workflows"),
+                Name = "Standard Leave Approval",
+                Module = "Leave",
+                Description = "Default multi-level leave approval: Team Leader → Manager → Admin / HR.",
+                IsActive = true,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            _workflows.InsertOne(wf);
 
-        _steps.InsertMany([
-            new ApprovalWorkflowStep
+            _steps.InsertMany([
+                new ApprovalWorkflowStep
+                {
+                    Id = _store.AllocateNextId("approval_workflow_steps"),
+                    WorkflowId = wf.Id,
+                    StepOrder = 1,
+                    Name = "Team Leader Review",
+                    ApproverType = ApproverType.Role,
+                    ApproverRole = UserRole.TeamLeader,
+                    IsParallel = false,
+                    IsRequired = true
+                },
+                new ApprovalWorkflowStep
+                {
+                    Id = _store.AllocateNextId("approval_workflow_steps"),
+                    WorkflowId = wf.Id,
+                    StepOrder = 2,
+                    Name = "Manager Review",
+                    ApproverType = ApproverType.Role,
+                    ApproverRole = UserRole.Manager,
+                    IsParallel = false,
+                    IsRequired = true
+                },
+                new ApprovalWorkflowStep
+                {
+                    Id = _store.AllocateNextId("approval_workflow_steps"),
+                    WorkflowId = wf.Id,
+                    StepOrder = 3,
+                    Name = "HR Final Approval",
+                    ApproverType = ApproverType.Role,
+                    ApproverRole = UserRole.HR,
+                    IsParallel = false,
+                    IsRequired = true
+                }
+            ]);
+        }
+
+        if (_workflows.CountDocuments(w => w.Module == "Onboarding") == 0)
+        {
+            var obWf = new ApprovalWorkflow
+            {
+                Id = _store.AllocateNextId("approval_workflows"),
+                Name = "Standard Onboarding Approval",
+                Module = "Onboarding",
+                Description = "Default HR approval workflow for new hire onboarding records.",
+                IsActive = true,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            _workflows.InsertOne(obWf);
+
+            _steps.InsertOne(new ApprovalWorkflowStep
             {
                 Id = _store.AllocateNextId("approval_workflow_steps"),
-                WorkflowId = wf.Id,
+                WorkflowId = obWf.Id,
                 StepOrder = 1,
-                Name = "Team Leader Review",
-                ApproverType = ApproverType.Role,
-                ApproverRole = UserRole.TeamLeader,
-                IsParallel = false,
-                IsRequired = true
-            },
-            new ApprovalWorkflowStep
-            {
-                Id = _store.AllocateNextId("approval_workflow_steps"),
-                WorkflowId = wf.Id,
-                StepOrder = 2,
-                Name = "Manager Review",
-                ApproverType = ApproverType.Role,
-                ApproverRole = UserRole.Manager,
-                IsParallel = false,
-                IsRequired = true
-            },
-            new ApprovalWorkflowStep
-            {
-                Id = _store.AllocateNextId("approval_workflow_steps"),
-                WorkflowId = wf.Id,
-                StepOrder = 3,
-                Name = "HR Final Approval",
+                Name = "HR Approval",
                 ApproverType = ApproverType.Role,
                 ApproverRole = UserRole.HR,
                 IsParallel = false,
                 IsRequired = true
-            }
-        ]);
+            });
+        }
     }
 
     private void EnsureIndexes()

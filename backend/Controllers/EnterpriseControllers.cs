@@ -24,12 +24,41 @@ public class PerformanceController(EnterpriseModulesService service, HrDataStore
 
     [HttpPost("goals")]
     [HasPermission(PermissionKeys.PerformanceView)]
-    public ActionResult<EmployeeGoal> CreateGoal([FromBody] EmployeeGoal goal) => Ok(service.CreateGoal(goal));
+    public ActionResult<EmployeeGoal> CreateGoal([FromBody] EmployeeGoal goal)
+    {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
+        var (uid, role) = GetActor(User);
+        var scoped = store.GetScopedEmployeeIds(uid, role);
+        if (scoped is not null)
+        {
+            if (goal.EmployeeId <= 0)
+            {
+                var user = store.FindUserById(uid);
+                var ownEmpId = user?.EmployeeId ?? (user is null ? null : store.FindEmployeeByEmail(user.Email)?.Id);
+                if (ownEmpId.HasValue) goal.EmployeeId = ownEmpId.Value;
+            }
+            if (!scoped.Contains(goal.EmployeeId))
+            {
+                return Forbid();
+            }
+        }
+        return Ok(service.CreateGoal(goal));
+    }
 
     [HttpPatch("goals/{id:int}/progress")]
     [HasPermission(PermissionKeys.PerformanceView)]
     public IActionResult UpdateProgress(int id, [FromQuery] int percent, [FromQuery] string status = "InProgress")
     {
+        var existing = service.GetGoalById(id);
+        if (existing is null) return NotFound();
+
+        var (uid, role) = GetActor(User);
+        var scoped = store.GetScopedEmployeeIds(uid, role);
+        if (scoped is not null && !scoped.Contains(existing.EmployeeId))
+        {
+            return Forbid();
+        }
+
         var updated = service.UpdateGoalProgress(id, percent, status);
         return updated is null ? NotFound() : Ok(updated);
     }
@@ -134,6 +163,16 @@ public class TrainingController(EnterpriseModulesService service, HrDataStore st
     [HttpPost("programs/{programId:int}/enroll")]
     public IActionResult Enroll(int programId, [FromQuery] int employeeId, [FromQuery] string employeeName)
     {
+        _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
+        var canManage = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                        store.GetPermissionsForRole(role).Contains(PermissionKeys.TrainingManage, StringComparer.OrdinalIgnoreCase);
+        var scoped = canManage ? null : store.GetScopedEmployeeIds(uid, role);
+        if (scoped is not null && !scoped.Contains(employeeId))
+        {
+            return Forbid();
+        }
+
         var (e, err) = service.EnrollEmployee(programId, employeeId, employeeName);
         return err is not null ? Conflict(new { message = err }) : Ok(e);
     }
@@ -141,6 +180,19 @@ public class TrainingController(EnterpriseModulesService service, HrDataStore st
     [HttpPatch("enrollments/{id:int}/progress")]
     public IActionResult UpdateProgress(int id, [FromQuery] int percent, [FromQuery] string? feedback)
     {
+        var existing = service.GetEnrollmentById(id);
+        if (existing is null) return NotFound();
+
+        _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
+        var canManage = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                        store.GetPermissionsForRole(role).Contains(PermissionKeys.TrainingManage, StringComparer.OrdinalIgnoreCase);
+        var scoped = canManage ? null : store.GetScopedEmployeeIds(uid, role);
+        if (scoped is not null && !scoped.Contains(existing.EmployeeId))
+        {
+            return Forbid();
+        }
+
         var updated = service.CompleteEnrollment(id, percent, feedback);
         return updated is null ? NotFound() : Ok(updated);
     }
@@ -153,7 +205,15 @@ public class TrainingController(EnterpriseModulesService service, HrDataStore st
 public class AssetsController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
 {
     [HttpGet]
-    public ActionResult<IEnumerable<CompanyAsset>> GetAssets() => Ok(service.GetAssets());
+    public ActionResult<IEnumerable<CompanyAsset>> GetAssets()
+    {
+        _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
+        var canManage = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                        store.GetPermissionsForRole(role).Contains(PermissionKeys.AssetManage, StringComparer.OrdinalIgnoreCase);
+        var scoped = canManage ? null : store.GetScopedEmployeeIds(uid, role);
+        return Ok(service.GetAssets(scoped));
+    }
 
     [HttpPost]
     [HasPermission(PermissionKeys.AssetManage)]
@@ -203,7 +263,23 @@ public class ExpensesController(EnterpriseModulesService service, HrDataStore st
     [HttpPost]
     public ActionResult<ExpenseClaim> Submit([FromBody] ExpenseClaim claim)
     {
+        if (!ModelState.IsValid) return ValidationProblem(ModelState);
         _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
+        var scoped = store.GetScopedEmployeeIds(uid, role);
+        if (scoped is not null)
+        {
+            var user = store.FindUserById(uid);
+            var ownEmpId = user?.EmployeeId ?? (user is null ? null : store.FindEmployeeByEmail(user.Email)?.Id);
+            if (claim.EmployeeId <= 0 && ownEmpId.HasValue)
+            {
+                claim.EmployeeId = ownEmpId.Value;
+            }
+            if (!scoped.Contains(claim.EmployeeId))
+            {
+                return Forbid();
+            }
+        }
         var created = service.SubmitExpense(claim, uid);
         RecruitmentController.Audit(User, store, "expense.submitted", "Expenses", "ExpenseClaim", created.Id.ToString(), new { created.Amount, created.Currency });
         return Ok(created);

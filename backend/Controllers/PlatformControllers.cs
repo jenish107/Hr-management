@@ -89,7 +89,17 @@ public class DocumentsController(PlatformModulesService service, HrDataStore sto
         _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
         var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
         var scoped = store.GetScopedEmployeeIds(uid, role);
-        if (employeeId.HasValue && scoped is not null && !scoped.Contains(employeeId.Value))
+        var canManageDocs = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                            store.GetPermissionsForRole(role).Contains(PermissionKeys.DocumentManage, StringComparer.OrdinalIgnoreCase);
+
+        if (employeeId.HasValue)
+        {
+            if (scoped is not null && !scoped.Contains(employeeId.Value))
+            {
+                return Forbid();
+            }
+        }
+        else if (!canManageDocs)
         {
             return Forbid();
         }
@@ -110,7 +120,16 @@ public class DocumentsController(PlatformModulesService service, HrDataStore sto
         _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
         var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
         var scoped = store.GetScopedEmployeeIds(uid, role);
-        if (meta.EmployeeId.HasValue && scoped is not null && !scoped.Contains(meta.EmployeeId.Value))
+        var canManageDocs = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                            store.GetPermissionsForRole(role).Contains(PermissionKeys.DocumentManage, StringComparer.OrdinalIgnoreCase);
+        if (meta.EmployeeId.HasValue)
+        {
+            if (scoped is not null && !scoped.Contains(meta.EmployeeId.Value))
+            {
+                return Forbid();
+            }
+        }
+        else if (!canManageDocs && !string.Equals(meta.Category, "Policy", StringComparison.OrdinalIgnoreCase))
         {
             return Forbid();
         }
@@ -140,6 +159,7 @@ public class DocumentsController(PlatformModulesService service, HrDataStore sto
 public class AnalyticsController(PlatformModulesService service, HrDataStore store) : ControllerBase
 {
     [HttpGet("overview")]
+    [HasPermission(PermissionKeys.EmployeeViewAll)]
     public ActionResult<HrAnalyticsOverview> GetOverview()
     {
         var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);

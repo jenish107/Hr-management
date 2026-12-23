@@ -21,6 +21,7 @@ import {
 import { LeavesPage } from '../pages/Leaves';
 import { LoginPage } from '../pages/Login';
 import { NotFoundPage } from '../pages/NotFound';
+import { OnboardingDetailPage, OnboardingPage } from '../pages/Onboarding';
 import { PayrollPage } from '../pages/Payroll';
 import { CompanySettingsPage } from '../pages/Settings';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -90,6 +91,22 @@ export function AppRoutes() {
           }
         />
         <Route
+          path="/onboarding"
+          element={
+            <ProtectedRoute requiredPermission="onboarding.view">
+              <OnboardingPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/onboarding/:id"
+          element={
+            <ProtectedRoute requiredPermission="onboarding.view">
+              <OnboardingDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/payroll"
           element={
             <ProtectedRoute requiredPermission="employee.view">
@@ -118,7 +135,14 @@ export function AppRoutes() {
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/documents" element={<DocumentsPage />} />
-        <Route path="/analytics" element={<AnalyticsPage />} />
+        <Route
+          path="/analytics"
+          element={
+            <ProtectedRoute requiredPermission="employee.view_all">
+              <AnalyticsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/admin/access"
           element={

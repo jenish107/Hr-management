@@ -49,6 +49,25 @@ public class ApprovalWorkflowsController(ApprovalWorkflowService workflowService
     {
         var instance = workflowService.GetInstanceById(id);
         if (instance is null) return NotFound();
+
+        _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId);
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
+        var perms = store.GetPermissionsForRole(role);
+        var isPrivileged = string.Equals(role, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
+                           perms.Contains(PermissionKeys.SettingsView, StringComparer.OrdinalIgnoreCase) ||
+                           perms.Contains(PermissionKeys.LeaveApprove, StringComparer.OrdinalIgnoreCase) ||
+                           perms.Contains(PermissionKeys.ExpenseApprove, StringComparer.OrdinalIgnoreCase) ||
+                           perms.Contains(PermissionKeys.PayrollApprove, StringComparer.OrdinalIgnoreCase);
+
+        if (!isPrivileged && instance.RequesterUserId != actorId)
+        {
+            var scoped = store.GetScopedEmployeeIds(actorId, role);
+            if (!instance.RequesterEmployeeId.HasValue || (scoped is not null && !scoped.Contains(instance.RequesterEmployeeId.Value)))
+            {
+                return Forbid();
+            }
+        }
+
         var actions = workflowService.GetInstanceActions(id);
         return Ok(new { instance, actions });
     }

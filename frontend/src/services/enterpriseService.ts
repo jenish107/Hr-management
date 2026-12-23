@@ -141,6 +141,15 @@ export const enterpriseService = {
     purchasePrice: number;
     status: string;
   }) => api.post<AssetItem>('/api/assets', payload),
+  assignAsset: (id: number, employeeId: number, employeeName: string, notes = '') => {
+    const params = new URLSearchParams({
+      employeeId: String(employeeId),
+      employeeName,
+      notes,
+    });
+    return api.post<AssetItem>(`/api/assets/${id}/assign?${params.toString()}`, {});
+  },
+  returnAsset: (id: number) => api.post<AssetItem>(`/api/assets/${id}/return`, {}),
 
   getExpenses: (signal?: AbortSignal) => api.get<ExpenseItem[]>('/api/expenses', { signal }),
   createExpense: (payload: {

@@ -1447,7 +1447,42 @@ public class HrDataStore
         {
             var code = role.ToString();
             var existing = _roles.Find(r => r.Code == code).FirstOrDefault();
-            if (existing is not null) continue;
+            if (existing is not null)
+            {
+                // Idempotently grant newly introduced onboarding permissions to existing system roles.
+                var toAdd = new List<string>();
+                if (role is UserRole.SuperAdmin or UserRole.HR)
+                {
+                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingView, StringComparer.OrdinalIgnoreCase))
+                        toAdd.Add(PermissionKeys.OnboardingView);
+                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingManage, StringComparer.OrdinalIgnoreCase))
+                        toAdd.Add(PermissionKeys.OnboardingManage);
+                }
+                else
+                {
+                    if (!existing.Permissions.Contains(PermissionKeys.OnboardingView, StringComparer.OrdinalIgnoreCase))
+                        toAdd.Add(PermissionKeys.OnboardingView);
+                }
+
+                if (toAdd.Count > 0)
+                {
+                    _roles.UpdateOne(
+                        r => r.Id == existing.Id,
+                        Builders<RoleDefinition>.Update.AddToSetEach(r => r.Permissions, toAdd));
+                }
+                continue;
+            }
+
+            var seedPerms = perms.ToList();
+            if (role is UserRole.SuperAdmin or UserRole.HR)
+            {
+                if (!seedPerms.Contains(PermissionKeys.OnboardingView)) seedPerms.Add(PermissionKeys.OnboardingView);
+                if (!seedPerms.Contains(PermissionKeys.OnboardingManage)) seedPerms.Add(PermissionKeys.OnboardingManage);
+            }
+            else if (!seedPerms.Contains(PermissionKeys.OnboardingView))
+            {
+                seedPerms.Add(PermissionKeys.OnboardingView);
+            }
 
             _roles.InsertOne(new RoleDefinition
             {
@@ -1457,7 +1492,7 @@ public class HrDataStore
                 Description = description,
                 HierarchyLevel = level,
                 IsSystem = true,
-                Permissions = perms.ToList()
+                Permissions = seedPerms
             });
         }
 

@@ -63,6 +63,9 @@ public sealed class EnterpriseModulesService
         _goals.Find(FilterDefinition<EmployeeGoal>.Empty).SortByDescending(g => g.Id).ToList()
             .Where(g => scopedIds is null || scopedIds.Contains(g.EmployeeId)).ToList();
 
+    public EmployeeGoal? GetGoalById(int id) =>
+        _goals.Find(g => g.Id == id).FirstOrDefault();
+
     public EmployeeGoal CreateGoal(EmployeeGoal goal)
     {
         goal.Id = _store.AllocateNextId("goals");
@@ -143,6 +146,9 @@ public sealed class EnterpriseModulesService
         _enrollments.Find(FilterDefinition<TrainingEnrollment>.Empty).SortByDescending(e => e.Id).ToList()
             .Where(e => scopedIds is null || scopedIds.Contains(e.EmployeeId)).ToList();
 
+    public TrainingEnrollment? GetEnrollmentById(int id) =>
+        _enrollments.Find(e => e.Id == id).FirstOrDefault();
+
     public (TrainingEnrollment? Enrollment, string? Error) EnrollEmployee(int programId, int employeeId, string employeeName)
     {
         if (_programs.CountDocuments(p => p.Id == programId) == 0) return (null, "Training program not found.");
@@ -175,7 +181,10 @@ public sealed class EnterpriseModulesService
     }
 
     // === Phase 11: Assets ===
-    public List<CompanyAsset> GetAssets() => _assets.Find(FilterDefinition<CompanyAsset>.Empty).SortByDescending(a => a.Id).ToList();
+    public List<CompanyAsset> GetAssets(HashSet<int>? scopedIds = null) =>
+        _assets.Find(FilterDefinition<CompanyAsset>.Empty).SortByDescending(a => a.Id).ToList()
+            .Where(a => scopedIds is null || (a.AssignedToEmployeeId.HasValue && scopedIds.Contains(a.AssignedToEmployeeId.Value)))
+            .ToList();
 
     public (CompanyAsset? Asset, string? Error) CreateAsset(CompanyAsset asset)
     {

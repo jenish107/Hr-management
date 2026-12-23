@@ -15,6 +15,7 @@ import {
   Settings,
   Shield,
   Target,
+  UserPlus,
   Users,
 } from 'lucide-react';
 
@@ -68,6 +69,13 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     group: 'Workforce',
     requiredPermission: 'leave.view',
   },
+  {
+    path: '/onboarding',
+    label: 'Onboarding',
+    icon: UserPlus,
+    group: 'Workforce',
+    requiredPermission: 'onboarding.view',
+  },
 
   {
     path: '/payroll',
@@ -101,7 +109,13 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
   { path: '/expenses', label: 'Expenses', icon: Receipt, group: 'Operations' },
   { path: '/documents', label: 'Documents', icon: FileText, group: 'Operations' },
   { path: '/notifications', label: 'Notifications', icon: Bell, group: 'Operations' },
-  { path: '/analytics', label: 'HR Analytics', icon: BarChart3, group: 'Operations' },
+  {
+    path: '/analytics',
+    label: 'HR Analytics',
+    icon: BarChart3,
+    group: 'Operations',
+    requiredPermission: 'employee.view_all',
+  },
 
   {
     path: '/admin/access',
