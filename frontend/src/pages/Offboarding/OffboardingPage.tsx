@@ -96,18 +96,14 @@ export function OffboardingPage() {
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
 
-  const summaryQuery = useQuery({
-    queryKey: queryKeys.offboarding.summary,
-    queryFn: ({ signal }) => offboardingService.getSummary(signal),
+  const overviewQuery = useQuery({
+    queryKey: queryKeys.offboarding.list({ status: statusFilter, search: debouncedSearch }),
+    queryFn: ({ signal }) =>
+      offboardingService.getOverview({ status: statusFilter, search: debouncedSearch }, signal),
     staleTime: STALE_TIMES.MEDIUM,
   });
 
-  const listQuery = useQuery({
-    queryKey: queryKeys.offboarding.list({ status: statusFilter, search: debouncedSearch }),
-    queryFn: ({ signal }) =>
-      offboardingService.getAll({ status: statusFilter, search: debouncedSearch }, signal),
-    staleTime: STALE_TIMES.MEDIUM,
-  });
+  const listQuery = overviewQuery;
 
   const employeesQuery = useQuery({
     queryKey: queryKeys.employees.list({ page: 1, pageSize: 200 }),
@@ -171,8 +167,8 @@ export function OffboardingPage() {
     });
   };
 
-  const summary = summaryQuery.data;
-  const records = listQuery.data ?? [];
+  const summary = overviewQuery.data?.summary;
+  const records = overviewQuery.data?.items ?? [];
 
   return (
     <div className="stack-lg">

@@ -16,6 +16,20 @@ public class OffboardingController(
     HrDataStore store,
     PlatformModulesService notifications) : ControllerBase
 {
+    [HttpGet("overview")]
+    [HasPermission(PermissionKeys.OffboardingView)]
+    public IActionResult GetOverview(
+        [FromQuery] OffboardingStatus? status,
+        [FromQuery] string? search)
+    {
+        var actor = GetActor();
+        return Ok(new
+        {
+            summary = service.GetSummary(actor.UserId, actor.Role, actor.CanManage, actor.CanClearance),
+            items = service.GetRecords(actor.UserId, actor.Role, actor.CanManage, actor.CanClearance, status, search)
+        });
+    }
+
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.OffboardingView)]
     public ActionResult<OffboardingDashboardSummary> GetSummary()

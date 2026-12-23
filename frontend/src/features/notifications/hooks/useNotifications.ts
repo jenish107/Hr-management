@@ -96,6 +96,12 @@ export function useNotifications() {
           signal: controller.signal,
         });
 
+        if (res.status === 401 || res.status === 403) {
+          // Stop SSE reconnection loop when authentication expires or is revoked.
+          isDisposed = true;
+          return;
+        }
+
         if (!res.ok || !res.body) {
           throw new Error(`SSE stream failed (${res.status})`);
         }

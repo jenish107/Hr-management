@@ -16,6 +16,18 @@ public class NotificationsController(
     PlatformModulesService service,
     NotificationStreamService streamService) : ControllerBase
 {
+    [HttpGet("overview")]
+    public IActionResult GetOverview([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    {
+        var uid = GetUserId();
+        return Ok(new
+        {
+            unreadCount = service.GetUnreadCount(uid),
+            items = service.GetUserNotifications(uid, page, pageSize),
+            announcements = service.GetAnnouncements()
+        });
+    }
+
     [HttpGet]
     public IActionResult GetMine([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {

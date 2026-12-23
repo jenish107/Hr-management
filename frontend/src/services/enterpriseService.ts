@@ -122,6 +122,11 @@ export const enterpriseService = {
   getDocuments: (signal?: AbortSignal) => api.get<DocItem[]>('/api/documents', { signal }),
   uploadDocument: (formData: FormData) => api.post<DocItem>('/api/documents/upload', formData),
 
+  getNotificationsOverview: (signal?: AbortSignal) =>
+    api.get<{ unreadCount: number; items: NotifItem[]; announcements: AnnouncementItem[] }>(
+      '/api/notifications/overview',
+      { signal },
+    ),
   getNotifications: (signal?: AbortSignal) =>
     api.get<{ unreadCount: number; items: NotifItem[] }>('/api/notifications', { signal }),
   markAllNotificationsRead: () => api.post<void>('/api/notifications/read-all', {}),
@@ -163,6 +168,8 @@ export const enterpriseService = {
   reviewExpense: (id: number, status: 'Approved' | 'Rejected') =>
     api.patch<ExpenseItem>(`/api/expenses/${id}/review?status=${status}`, {}),
 
+  getPerformanceOverview: (signal?: AbortSignal) =>
+    api.get<{ goals: GoalItem[]; reviews: ReviewItem[] }>('/api/performance/overview', { signal }),
   getGoals: (signal?: AbortSignal) => api.get<GoalItem[]>('/api/performance/goals', { signal }),
   getReviews: (signal?: AbortSignal) =>
     api.get<ReviewItem[]>('/api/performance/reviews', { signal }),
@@ -174,6 +181,10 @@ export const enterpriseService = {
     status: string;
   }) => api.post<GoalItem>('/api/performance/goals', payload),
 
+  getRecruitmentOverview: (signal?: AbortSignal) =>
+    api.get<{ jobs: JobItem[]; candidates: CandidateItem[] }>('/api/recruitment/overview', {
+      signal,
+    }),
   getJobs: (signal?: AbortSignal) => api.get<JobItem[]>('/api/recruitment/jobs', { signal }),
   getCandidates: (signal?: AbortSignal) =>
     api.get<CandidateItem[]>('/api/recruitment/candidates', { signal }),

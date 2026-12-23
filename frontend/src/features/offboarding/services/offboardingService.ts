@@ -12,6 +12,17 @@ import type {
 } from '../types';
 
 export const offboardingService = {
+  getOverview: (params?: { status?: string; search?: string }, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'All') qs.set('status', params.status);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return api.get<{ summary: OffboardingSummary; items: OffboardingRecord[] }>(
+      `/api/offboarding/overview${query}`,
+      { signal },
+    );
+  },
+
   getSummary: (signal?: AbortSignal) =>
     api.get<OffboardingSummary>('/api/offboarding/summary', { signal }),
 

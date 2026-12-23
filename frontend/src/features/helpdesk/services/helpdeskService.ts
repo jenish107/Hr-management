@@ -9,6 +9,22 @@ import type {
 } from '../types';
 
 export const helpdeskService = {
+  getOverview: (
+    params?: { status?: string; category?: string; priority?: string; search?: string },
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.status && params.status !== 'All') qs.set('status', params.status);
+    if (params?.category && params.category !== 'All') qs.set('category', params.category);
+    if (params?.priority && params.priority !== 'All') qs.set('priority', params.priority);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return api.get<{ summary: HelpdeskSummary; items: HelpdeskTicket[] }>(
+      `/api/helpdesk/overview${query}`,
+      { signal },
+    );
+  },
+
   getSummary: (signal?: AbortSignal) =>
     api.get<HelpdeskSummary>('/api/helpdesk/summary', { signal }),
 

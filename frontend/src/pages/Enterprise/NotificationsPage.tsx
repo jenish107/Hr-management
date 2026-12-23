@@ -20,33 +20,29 @@ export function NotificationsPage() {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
 
-  // Notifications change more frequently than static config -> shorter staleTime (1 min)
-  const notificationsQuery = useQuery({
-    queryKey: queryKeys.notifications,
-    queryFn: ({ signal }) => enterpriseService.getNotifications(signal),
+  const overviewQuery = useQuery({
+    queryKey: [...queryKeys.notifications, 'overview'],
+    queryFn: ({ signal }) => enterpriseService.getNotificationsOverview(signal),
     staleTime: STALE_TIMES.SHORT,
   });
 
-  const announcementsQuery = useQuery({
-    queryKey: queryKeys.announcements,
-    queryFn: ({ signal }) => enterpriseService.getAnnouncements(signal),
-    staleTime: STALE_TIMES.MEDIUM,
-  });
-
-  const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
-  const items = notificationsQuery.data?.items ?? [];
-  const announcements = announcementsQuery.data ?? [];
+  const unreadCount = overviewQuery.data?.unreadCount ?? 0;
+  const items = overviewQuery.data?.items ?? [];
+  const announcements = overviewQuery.data?.announcements ?? [];
 
   const markAllReadMutation = useMutation({
     mutationFn: () => enterpriseService.markAllNotificationsRead(),
     onSuccess: () => {
-      queryClient.setQueryData<{ unreadCount: number; items: NotifItem[] }>(
-        queryKeys.notifications,
-        (prev) => ({
-          unreadCount: 0,
-          items: (prev?.items ?? []).map((x) => ({ ...x, isRead: true })),
-        }),
-      );
+      queryClient.setQueryData<{
+        unreadCount: number;
+        items: NotifItem[];
+        announcements: AnnouncementItem[];
+      }>([...queryKeys.notifications, 'overview'], (prev) => ({
+        unreadCount: 0,
+        items: (prev?.items ?? []).map((x) => ({ ...x, isRead: true })),
+        announcements: prev?.announcements ?? [],
+      }));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     },
   });
 
@@ -54,10 +50,15 @@ export function NotificationsPage() {
     mutationFn: (payload: { title: string; content: string; audience: string }) =>
       enterpriseService.postAnnouncement(payload),
     onSuccess: (created) => {
-      queryClient.setQueryData<AnnouncementItem[]>(queryKeys.announcements, (prev) => [
-        created,
-        ...(prev ?? []),
-      ]);
+      queryClient.setQueryData<{
+        unreadCount: number;
+        items: NotifItem[];
+        announcements: AnnouncementItem[];
+      }>([...queryKeys.notifications, 'overview'], (prev) => ({
+        unreadCount: prev?.unreadCount ?? 0,
+        items: prev?.items ?? [],
+        announcements: [created, ...(prev?.announcements ?? [])],
+      }));
       setTitle('');
       setContent('');
     },

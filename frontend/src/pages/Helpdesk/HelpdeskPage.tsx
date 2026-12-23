@@ -96,13 +96,7 @@ export function HelpdeskPage() {
   const [category, setCategory] = useState<HelpdeskCategory>('GeneralHR');
   const [priority, setPriority] = useState<HelpdeskPriority>('Medium');
 
-  const summaryQuery = useQuery({
-    queryKey: queryKeys.helpdesk.summary,
-    queryFn: ({ signal }) => helpdeskService.getSummary(signal),
-    staleTime: STALE_TIMES.SHORT,
-  });
-
-  const listQuery = useQuery({
+  const overviewQuery = useQuery({
     queryKey: queryKeys.helpdesk.list({
       status: statusFilter,
       category: categoryFilter,
@@ -110,7 +104,7 @@ export function HelpdeskPage() {
       search: debouncedSearch,
     }),
     queryFn: ({ signal }) =>
-      helpdeskService.getAll(
+      helpdeskService.getOverview(
         {
           status: statusFilter,
           category: categoryFilter,
@@ -121,6 +115,8 @@ export function HelpdeskPage() {
       ),
     staleTime: STALE_TIMES.SHORT,
   });
+
+  const listQuery = overviewQuery;
 
   const createMutation = useMutation({
     mutationFn: (payload: CreateHelpdeskTicketPayload) => helpdeskService.create(payload),
@@ -148,8 +144,8 @@ export function HelpdeskPage() {
     });
   };
 
-  const summary = summaryQuery.data;
-  const tickets = listQuery.data ?? [];
+  const summary = overviewQuery.data?.summary;
+  const tickets = overviewQuery.data?.items ?? [];
 
   return (
     <div className="stack-lg">

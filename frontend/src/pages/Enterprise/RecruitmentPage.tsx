@@ -20,20 +20,14 @@ export function RecruitmentPage() {
   const [jobTitle, setJobTitle] = useState('');
   const [jobDept, setJobDept] = useState('Engineering');
 
-  const jobsQuery = useQuery({
-    queryKey: queryKeys.recruitment.jobs,
-    queryFn: ({ signal }) => enterpriseService.getJobs(signal),
+  const overviewQuery = useQuery({
+    queryKey: [...queryKeys.recruitment.jobs, 'overview'],
+    queryFn: ({ signal }) => enterpriseService.getRecruitmentOverview(signal),
     staleTime: STALE_TIMES.DEFAULT,
   });
 
-  const candidatesQuery = useQuery({
-    queryKey: queryKeys.recruitment.candidates,
-    queryFn: ({ signal }) => enterpriseService.getCandidates(signal),
-    staleTime: STALE_TIMES.MEDIUM,
-  });
-
-  const jobs = jobsQuery.data ?? [];
-  const candidates = candidatesQuery.data ?? [];
+  const jobs = overviewQuery.data?.jobs ?? [];
+  const candidates = overviewQuery.data?.candidates ?? [];
 
   const createJobMutation = useMutation({
     mutationFn: (payload: {
@@ -44,10 +38,13 @@ export function RecruitmentPage() {
       status: string;
     }) => enterpriseService.createJob(payload),
     onSuccess: (created) => {
-      queryClient.setQueryData<JobItem[]>(queryKeys.recruitment.jobs, (prev) => [
-        created,
-        ...(prev ?? []),
-      ]);
+      queryClient.setQueryData<{ jobs: JobItem[]; candidates: CandidateItem[] }>(
+        [...queryKeys.recruitment.jobs, 'overview'],
+        (prev) => ({
+          jobs: [created, ...(prev?.jobs ?? [])],
+          candidates: prev?.candidates ?? [],
+        }),
+      );
       setJobTitle('');
     },
   });
@@ -56,8 +53,12 @@ export function RecruitmentPage() {
     mutationFn: ({ id, stage }: { id: number; stage: string }) =>
       enterpriseService.updateCandidateStage(id, stage),
     onSuccess: (updated) => {
-      queryClient.setQueryData<CandidateItem[]>(queryKeys.recruitment.candidates, (prev) =>
-        (prev ?? []).map((c) => (c.id === updated.id ? updated : c)),
+      queryClient.setQueryData<{ jobs: JobItem[]; candidates: CandidateItem[] }>(
+        [...queryKeys.recruitment.jobs, 'overview'],
+        (prev) => ({
+          jobs: prev?.jobs ?? [],
+          candidates: (prev?.candidates ?? []).map((c) => (c.id === updated.id ? updated : c)),
+        }),
       );
     },
   });

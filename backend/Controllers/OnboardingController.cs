@@ -16,6 +16,21 @@ public class OnboardingController(
     HrDataStore store,
     PlatformModulesService notifications) : ControllerBase
 {
+    [HttpGet("overview")]
+    [HasPermission(PermissionKeys.OnboardingView)]
+    public IActionResult GetOverview(
+        [FromQuery] OnboardingStatus? status,
+        [FromQuery] int? departmentId,
+        [FromQuery] string? search)
+    {
+        var (uid, role, canManage) = GetActor();
+        return Ok(new
+        {
+            summary = service.GetSummary(uid, role, canManage),
+            items = service.GetRecords(uid, role, canManage, status, departmentId, search)
+        });
+    }
+
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.OnboardingView)]
     public ActionResult<OnboardingDashboardSummary> GetSummary()

@@ -17,6 +17,19 @@ public class PerformanceController(
     HrDataStore store,
     PlatformModulesService notifications) : ControllerBase
 {
+    [HttpGet("overview")]
+    [HasPermission(PermissionKeys.PerformanceView)]
+    public IActionResult GetOverview()
+    {
+        var (uid, role) = GetActor(User);
+        var scoped = store.GetScopedEmployeeIds(uid, role);
+        return Ok(new
+        {
+            goals = service.GetGoals(scoped),
+            reviews = service.GetReviews(scoped)
+        });
+    }
+
     [HttpGet("goals")]
     [HasPermission(PermissionKeys.PerformanceView)]
     public ActionResult<IEnumerable<EmployeeGoal>> GetGoals()
@@ -98,6 +111,17 @@ public class PerformanceController(
 [Route("api/recruitment")]
 public class RecruitmentController(EnterpriseModulesService service, HrDataStore store) : ControllerBase
 {
+    [HttpGet("overview")]
+    [HasPermission(PermissionKeys.RecruitmentManage)]
+    public IActionResult GetOverview([FromQuery] int? jobId)
+    {
+        return Ok(new
+        {
+            jobs = service.GetJobs(),
+            candidates = service.GetCandidates(jobId)
+        });
+    }
+
     [HttpGet("jobs")]
     [HasPermission(PermissionKeys.RecruitmentManage)]
     public ActionResult<IEnumerable<JobOpening>> GetJobs() => Ok(service.GetJobs());

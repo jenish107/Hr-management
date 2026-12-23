@@ -16,6 +16,23 @@ public class HelpdeskController(
     HrDataStore store,
     PlatformModulesService notifications) : ControllerBase
 {
+    [HttpGet("overview")]
+    [HasPermission(PermissionKeys.HelpdeskView)]
+    public IActionResult GetOverview(
+        [FromQuery] HelpdeskStatus? status,
+        [FromQuery] HelpdeskCategory? category,
+        [FromQuery] HelpdeskPriority? priority,
+        [FromQuery] string? search)
+    {
+        var actor = GetActor();
+        var canAll = actor.CanManage || actor.CanAssign;
+        return Ok(new
+        {
+            summary = service.GetSummary(actor.UserId, canAll, actor.CanInternalNote),
+            items = service.GetTickets(actor.UserId, canAll, actor.CanInternalNote, status, category, priority, search)
+        });
+    }
+
     [HttpGet("summary")]
     [HasPermission(PermissionKeys.HelpdeskView)]
     public ActionResult<HelpdeskDashboardSummary> GetSummary()

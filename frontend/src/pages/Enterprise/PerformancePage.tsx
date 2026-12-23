@@ -8,7 +8,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
-import { enterpriseService, type GoalItem } from '../../services/enterpriseService';
+import { enterpriseService, type GoalItem, type ReviewItem } from '../../services/enterpriseService';
 
 export function PerformancePage() {
   const { user } = useAuth();
@@ -17,20 +17,14 @@ export function PerformancePage() {
   const [period, setPeriod] = useState('Q1 2026');
   const [error, setError] = useState<string | null>(null);
 
-  const goalsQuery = useQuery({
-    queryKey: queryKeys.performance.goals,
-    queryFn: ({ signal }) => enterpriseService.getGoals(signal),
+  const overviewQuery = useQuery({
+    queryKey: [...queryKeys.performance.goals, 'overview'],
+    queryFn: ({ signal }) => enterpriseService.getPerformanceOverview(signal),
     staleTime: STALE_TIMES.DEFAULT,
   });
 
-  const reviewsQuery = useQuery({
-    queryKey: queryKeys.performance.reviews,
-    queryFn: ({ signal }) => enterpriseService.getReviews(signal),
-    staleTime: STALE_TIMES.DEFAULT,
-  });
-
-  const goals = goalsQuery.data ?? [];
-  const reviews = reviewsQuery.data ?? [];
+  const goals = overviewQuery.data?.goals ?? [];
+  const reviews = overviewQuery.data?.reviews ?? [];
 
   const createGoalMutation = useMutation({
     mutationFn: (payload: {
@@ -41,10 +35,13 @@ export function PerformancePage() {
       status: string;
     }) => enterpriseService.createGoal(payload),
     onSuccess: (created) => {
-      queryClient.setQueryData<GoalItem[]>(queryKeys.performance.goals, (prev) => [
-        created,
-        ...(prev ?? []),
-      ]);
+      queryClient.setQueryData<{ goals: GoalItem[]; reviews: ReviewItem[] }>(
+        [...queryKeys.performance.goals, 'overview'],
+        (prev) => ({
+          goals: [created, ...(prev?.goals ?? [])],
+          reviews: prev?.reviews ?? [],
+        }),
+      );
       setTitle('');
     },
     onError: (err) => {

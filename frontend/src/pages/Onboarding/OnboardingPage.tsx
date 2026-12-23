@@ -112,18 +112,14 @@ export function OnboardingPage() {
   const [offeredSalary, setOfferedSalary] = useState('0');
   const [notes, setNotes] = useState('');
 
-  const summaryQuery = useQuery({
-    queryKey: queryKeys.onboarding.summary,
-    queryFn: ({ signal }) => onboardingService.getSummary(signal),
+  const overviewQuery = useQuery({
+    queryKey: queryKeys.onboarding.list({ status: statusFilter, search: debouncedSearch }),
+    queryFn: ({ signal }) =>
+      onboardingService.getOverview({ status: statusFilter, search: debouncedSearch }, signal),
     staleTime: STALE_TIMES.MEDIUM,
   });
 
-  const listQuery = useQuery({
-    queryKey: queryKeys.onboarding.list({ status: statusFilter, search: debouncedSearch }),
-    queryFn: ({ signal }) =>
-      onboardingService.getAll({ status: statusFilter, search: debouncedSearch }, signal),
-    staleTime: STALE_TIMES.MEDIUM,
-  });
+  const listQuery = overviewQuery;
 
   const departmentsQuery = useQuery({
     queryKey: queryKeys.departments.all,
@@ -212,8 +208,8 @@ export function OnboardingPage() {
     });
   };
 
-  const summary = summaryQuery.data;
-  const records = listQuery.data ?? [];
+  const summary = overviewQuery.data?.summary;
+  const records = overviewQuery.data?.items ?? [];
 
   return (
     <div className="stack-lg">
