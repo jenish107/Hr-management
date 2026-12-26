@@ -1,6 +1,5 @@
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -16,14 +15,12 @@ public sealed class LeaveManagementService
     private readonly IMongoCollection<Employee> _employees;
 
     public LeaveManagementService(
-        IOptions<MongoDbSettings> options,
+        IMongoDatabase db,
         HrDataStore store,
         ApprovalWorkflowService workflowService)
     {
         _store = store;
         _workflowService = workflowService;
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _leaveTypes = db.GetCollection<LeaveTypeDefinition>("leave_types");
         _balances = db.GetCollection<LeaveBalance>("leave_balances");

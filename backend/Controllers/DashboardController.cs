@@ -13,35 +13,26 @@ namespace HrManagement.Backend.Controllers;
 public class DashboardController(HrDataStore store) : ControllerBase
 {
     [HttpGet]
-    public ActionResult<DashboardSummary> GetSummary()
+    public async Task<ActionResult<DashboardSummary>> GetSummary(CancellationToken cancellationToken = default)
     {
         _ = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);
         var roleCode = User.FindFirstValue(ClaimTypes.Role) ?? nameof(UserRole.Employee);
-        var summary = store.GetDashboardSummary();
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
 
-        var canViewPayroll = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase) ||
-                             store.GetPermissionsForRole(roleCode).Contains(PermissionKeys.PayrollView, StringComparer.OrdinalIgnoreCase);
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
 
-        if (!canViewPayroll)
-        {
-            summary.TotalAnnualPayroll = 0;
-        }
+        await Task.WhenAll(scopedIdsTask, permsTask);
 
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
-        if (scopedIds is not null)
-        {
-            summary.RecentLeaveRequests = summary.RecentLeaveRequests
-                .Where(l => scopedIds.Contains(l.EmployeeId))
-                .ToList();
-            summary.RecentHires = summary.RecentHires
-                .Where(e => scopedIds.Contains(e.Id))
-                .Select(e =>
-                {
-                    if (!canViewPayroll) e.Salary = 0;
-                    return e;
-                })
-                .ToList();
-        }
+        var canViewPayroll = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.PayrollView, StringComparer.OrdinalIgnoreCase);
+
+        var summary = await store.GetDashboardSummaryAsync(
+            scopedEmployeeIds: scopedIdsTask.Result,
+            canViewPayroll: canViewPayroll,
+            cancellationToken: cancellationToken);
 
         return Ok(summary);
     }

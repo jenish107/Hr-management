@@ -13,14 +13,30 @@ public class AuditLogsController(HrDataStore store) : ControllerBase
 {
     [HttpGet]
     [HasPermission(PermissionKeys.AuditView)]
-    public ActionResult<PagedAuditLogsResult> GetLogs(
+    public async Task<ActionResult<PagedAuditLogsResult>> GetLogs(
         [FromQuery] string? module,
         [FromQuery] string? action,
         [FromQuery] int? actorUserId,
+        [FromQuery] DateTime? startDate,
+        [FromQuery] DateTime? endDate,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 30)
+        [FromQuery] int pageSize = 30,
+        CancellationToken cancellationToken = default)
     {
-        return Ok(store.GetAuditLogs(module, action, actorUserId, page, pageSize));
+        if (startDate.HasValue && endDate.HasValue && startDate.Value > endDate.Value)
+        {
+            return BadRequest(new { message = "Start date cannot be later than end date." });
+        }
+
+        return Ok(await store.GetAuditLogsAsync(
+            module,
+            action,
+            actorUserId,
+            startDate,
+            endDate,
+            page,
+            pageSize,
+            cancellationToken));
     }
 }
 

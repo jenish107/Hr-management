@@ -1,6 +1,5 @@
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -14,7 +13,7 @@ public sealed class OnboardingService
     private readonly IMongoCollection<OnboardingTask> _tasks;
 
     public OnboardingService(
-        IOptions<MongoDbSettings> options,
+        IMongoDatabase db,
         HrDataStore store,
         ApprovalWorkflowService workflowService,
         PlatformModulesService platformService)
@@ -22,8 +21,6 @@ public sealed class OnboardingService
         _store = store;
         _workflowService = workflowService;
         _platformService = platformService;
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _records = db.GetCollection<OnboardingRecord>("onboarding_records");
         _tasks = db.GetCollection<OnboardingTask>("onboarding_tasks");

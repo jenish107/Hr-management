@@ -18,43 +18,65 @@ public class LeaveRequestsController(
 {
     [HttpGet]
     [HasPermission(PermissionKeys.LeaveView)]
-    public ActionResult<IEnumerable<LeaveRequestViewModel>> GetAll(
+    public async Task<ActionResult<IEnumerable<LeaveRequestViewModel>>> GetAll(
         [FromQuery] LeaveStatus? status,
-        [FromQuery] int? employeeId)
+        [FromQuery] int? employeeId,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken = default)
     {
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
+        var scopedIds = await store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
 
-        if (scopedIds is not null)
+        if (scopedIds is not null && employeeId.HasValue && !scopedIds.Contains(employeeId.Value))
         {
-            if (employeeId.HasValue && !scopedIds.Contains(employeeId.Value))
-            {
-                return Forbid();
-            }
-
-            var leaves = store.GetLeaveRequests(status, employeeId)
-                .Where(l => scopedIds.Contains(l.EmployeeId))
-                .ToList();
-            return Ok(leaves);
+            return Forbid();
         }
 
-        return Ok(store.GetLeaveRequests(status, employeeId));
+        var leaves = await store.GetLeaveRequestsAsync(status, employeeId, scopedIds, page, pageSize, cancellationToken);
+        return Ok(leaves);
     }
 
     [HttpPost]
     [HasPermission(PermissionKeys.LeaveApply)]
-    public ActionResult<LeaveRequestViewModel> Create([FromBody] CreateLeaveRequest request)
+    public async Task<ActionResult<LeaveRequestViewModel>> Create(
+        [FromBody] CreateLeaveRequest request,
+        CancellationToken cancellationToken = default)
     {
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
+        var scopedIds = await store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
         if (scopedIds is not null && !scopedIds.Contains(request.EmployeeId))
         {
             return Forbid();
         }
 
+        if (request.EndDate < request.StartDate)
+        {
+            return BadRequest(new { message = "End date cannot be earlier than start date." });
+        }
+
+        if (await store.HasOverlappingLeaveAsync(request.EmployeeId, request.StartDate, request.EndDate, cancellationToken))
+        {
+            return Conflict(new { message = "An overlapping pending or approved leave request already exists for these dates." });
+        }
+
         var (created, error) = store.CreateLeaveRequest(request);
         if (error is not null) return BadRequest(new { message = error });
+
+        store.LogAudit(
+            userId,
+            User.FindFirstValue(ClaimTypes.Email) ?? "system",
+            roleCode,
+            "leave.created",
+            "Leaves",
+            "LeaveRequest",
+            created!.Id.ToString(),
+            null,
+            new { created.EmployeeId, created.LeaveType, created.StartDate, created.EndDate },
+            HttpContext.Connection.RemoteIpAddress?.ToString(),
+            Request.Headers.UserAgent.ToString());
+
         return Ok(created);
     }
 
@@ -83,9 +105,18 @@ public class LeaveRequestsController(
 
     [HttpPost("{id:int}/cancel")]
     [HasPermission(PermissionKeys.LeaveApply)]
-    public IActionResult Cancel(int id)
+    public async Task<IActionResult> Cancel(int id, CancellationToken cancellationToken = default)
     {
         var (userId, roleCode) = GetActor();
+        var scopedIds = await store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var leaveEmpId = await store.GetLeaveRequestEmployeeIdAsync(id, cancellationToken);
+        if (!leaveEmpId.HasValue) return NotFound();
+
+        if (scopedIds is not null && !scopedIds.Contains(leaveEmpId.Value))
+        {
+            return Forbid();
+        }
+
         var email = User.FindFirstValue(ClaimTypes.Email) ?? "system";
         var (leave, error, statusCode) = leaveService.CancelLeave(id, userId, email, roleCode);
         if (error is not null) return StatusCode(statusCode, new { message = error });
@@ -98,15 +129,46 @@ public class LeaveRequestsController(
 
     [HttpPatch("{id:int}/review")]
     [HasPermission(PermissionKeys.LeaveApprove)]
-    public ActionResult<LeaveRequestViewModel> Review(int id, [FromBody] ReviewLeaveRequest request)
+    public async Task<ActionResult<LeaveRequestViewModel>> Review(
+        int id,
+        [FromBody] ReviewLeaveRequest request,
+        CancellationToken cancellationToken = default)
     {
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
+
+        if (request.Status is not (LeaveStatus.Approved or LeaveStatus.Rejected))
+        {
+            return BadRequest(new { message = "Review status must be either Approved or Rejected." });
+        }
+
+        var (actorId, roleCode) = GetActor();
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
+
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(actorId, roleCode, cancellationToken);
+        var leaveEmpIdTask = store.GetLeaveRequestEmployeeIdAsync(id, cancellationToken);
+        var ownEmpIdTask = store.GetOwnEmployeeIdAsync(actorId, cancellationToken);
+
+        await Task.WhenAll(scopedIdsTask, leaveEmpIdTask, ownEmpIdTask);
+
+        var leaveEmpId = leaveEmpIdTask.Result;
+        if (!leaveEmpId.HasValue) return NotFound();
+
+        var scopedIds = scopedIdsTask.Result;
+        if (scopedIds is not null && !scopedIds.Contains(leaveEmpId.Value))
+        {
+            return Forbid();
+        }
+
+        // Prevent self-approval/rejection unless the actor is a SuperAdmin.
+        if (!isSuperAdmin && ownEmpIdTask.Result.HasValue && leaveEmpId.Value == ownEmpIdTask.Result.Value)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "You cannot review your own leave request." });
+        }
 
         var (updated, error) = store.ReviewLeaveRequestAtomic(id, request);
         if (error is not null) return Conflict(new { message = error });
         if (updated is null) return NotFound();
 
-        var (actorId, roleCode) = GetActor();
         var email = User.FindFirstValue(ClaimTypes.Email) ?? "system";
 
         // Update linked balance & workflow instance if present

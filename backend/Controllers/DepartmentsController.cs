@@ -14,9 +14,9 @@ public class DepartmentsController(HrDataStore store) : ControllerBase
 {
     [HttpGet]
     [HasPermission(PermissionKeys.DepartmentView)]
-    public ActionResult<IEnumerable<DepartmentViewModel>> GetAll()
+    public async Task<ActionResult<IEnumerable<DepartmentViewModel>>> GetAll(CancellationToken cancellationToken = default)
     {
-        return Ok(store.GetDepartments());
+        return Ok(await store.GetDepartmentsAsync(cancellationToken));
     }
 
     [HttpGet("{id:int}")]

@@ -264,7 +264,17 @@ export function LeavesPage() {
                   ariaLabel="End date"
                 />
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <label
+                style={{
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  alignSelf: 'end',
+                  gap: 8,
+                  minHeight: 38,
+                  cursor: 'pointer',
+                }}
+              >
                 <input
                   type="checkbox"
                   checked={isHalfDay}

@@ -1,6 +1,5 @@
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -13,11 +12,9 @@ public sealed class ApprovalWorkflowService
     private readonly IMongoCollection<ApprovalInstance> _instances;
     private readonly IMongoCollection<ApprovalActionRecord> _actions;
 
-    public ApprovalWorkflowService(IOptions<MongoDbSettings> options, HrDataStore store)
+    public ApprovalWorkflowService(IMongoDatabase db, HrDataStore store)
     {
         _store = store;
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _workflows = db.GetCollection<ApprovalWorkflow>("approval_workflows");
         _steps = db.GetCollection<ApprovalWorkflowStep>("approval_workflow_steps");

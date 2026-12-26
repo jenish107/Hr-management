@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -32,7 +31,7 @@ public sealed class PlatformModulesService
     private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
 
     public PlatformModulesService(
-        IOptions<MongoDbSettings> options,
+        IMongoDatabase db,
         HrDataStore store,
         NotificationStreamService streamService,
         IWebHostEnvironment env)
@@ -41,9 +40,6 @@ public sealed class PlatformModulesService
         _streamService = streamService;
         _documentRoot = Path.Combine(env.ContentRootPath, "App_Data", "documents");
         Directory.CreateDirectory(_documentRoot);
-
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _notifications = db.GetCollection<NotificationRecord>("notifications");
         _announcements = db.GetCollection<AnnouncementRecord>("announcements");

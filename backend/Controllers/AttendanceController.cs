@@ -16,30 +16,57 @@ public class AttendanceController(HrDataStore store, AttendanceService attendanc
 {
     [HttpGet]
     [HasPermission(PermissionKeys.AttendanceView)]
-    public ActionResult<IEnumerable<AttendanceViewModel>> GetAll(
+    public async Task<ActionResult<IEnumerable<AttendanceViewModel>>> GetAll(
         [FromQuery] DateOnly? date,
         [FromQuery] DateOnly? startDate,
         [FromQuery] DateOnly? endDate,
-        [FromQuery] int? employeeId)
+        [FromQuery] int? employeeId,
+        [FromQuery] int? departmentId,
+        [FromQuery] AttendanceStatus? status,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken cancellationToken = default)
     {
-        var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
-        var canViewAllGps = CanViewAllGps(roleCode);
-        var ownEmpId = ResolveOwnEmployeeId(userId);
+        if (startDate.HasValue && endDate.HasValue && startDate.Value > endDate.Value)
+        {
+            return BadRequest(new { message = "Start date cannot be later than end date." });
+        }
 
+        var (userId, roleCode) = GetActor();
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
+
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
+        var ownEmpIdTask = store.GetOwnEmployeeIdAsync(userId, cancellationToken);
+
+        await Task.WhenAll(scopedIdsTask, permsTask, ownEmpIdTask);
+
+        var scopedIds = scopedIdsTask.Result;
         if (scopedIds is not null && employeeId.HasValue && !scopedIds.Contains(employeeId.Value))
         {
             return Forbid();
         }
 
-        var records = store.GetAttendance(date, startDate, endDate, employeeId);
-        if (scopedIds is not null)
-        {
-            records = records.Where(a => scopedIds.Contains(a.EmployeeId)).ToList();
-        }
+        var canViewAllGps = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.AttendanceManage, StringComparer.OrdinalIgnoreCase);
+
+        var records = await store.GetAttendanceAsync(
+            date,
+            startDate,
+            endDate,
+            employeeId,
+            departmentId,
+            status,
+            scopedIds,
+            page,
+            pageSize,
+            cancellationToken);
 
         if (!canViewAllGps)
         {
+            var ownEmpId = ownEmpIdTask.Result;
             foreach (var r in records.Where(r => r.EmployeeId != ownEmpId))
             {
                 StripGpsCoordinates(r);
@@ -51,51 +78,88 @@ public class AttendanceController(HrDataStore store, AttendanceService attendanc
 
     [HttpGet("export")]
     [HasPermission(PermissionKeys.AttendanceView)]
-    public IActionResult ExportCsv(
+    public async Task ExportCsv(
         [FromQuery] DateOnly? startDate,
         [FromQuery] DateOnly? endDate,
-        [FromQuery] int? employeeId)
+        [FromQuery] int? employeeId,
+        [FromQuery] int? departmentId,
+        [FromQuery] AttendanceStatus? status,
+        CancellationToken cancellationToken = default)
     {
+        if (startDate.HasValue && endDate.HasValue && startDate.Value > endDate.Value)
+        {
+            Response.StatusCode = StatusCodes.Status400BadRequest;
+            await Response.WriteAsJsonAsync(new { message = "Start date cannot be later than end date." }, cancellationToken);
+            return;
+        }
+
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
+
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
+        var ownEmpIdTask = store.GetOwnEmployeeIdAsync(userId, cancellationToken);
+
+        await Task.WhenAll(scopedIdsTask, permsTask, ownEmpIdTask);
+
+        var scopedIds = scopedIdsTask.Result;
         if (scopedIds is not null && employeeId.HasValue && !scopedIds.Contains(employeeId.Value))
         {
-            return Forbid();
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
         }
 
-        var records = store.GetAttendance(null, startDate, endDate, employeeId);
-        if (scopedIds is not null)
-        {
-            records = records.Where(a => scopedIds.Contains(a.EmployeeId)).ToList();
-        }
+        var canViewAllGps = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.AttendanceManage, StringComparer.OrdinalIgnoreCase);
+        var ownEmpId = ownEmpIdTask.Result;
 
-        var sb = new StringBuilder();
-        sb.AppendLine("Date,EmployeeCode,EmployeeName,Department,Method,Shift,CheckIn,CheckOut,BreakMinutes,WorkedMinutes,OvertimeMinutes,LateMinutes,GpsStatus,Status,Notes");
-        foreach (var r in records)
-        {
-            var gps = r.CheckInLocation?.VerificationStatus.ToString() ?? "NotRequired";
-            var cols = new[]
+        Response.ContentType = "text/csv; charset=utf-8";
+        Response.Headers.ContentDisposition = $"attachment; filename=\"attendance-{DateTime.UtcNow:yyyyMMdd}.csv\"";
+
+        await using var writer = new StreamWriter(Response.Body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), bufferSize: 64 * 1024, leaveOpen: true);
+        await writer.WriteLineAsync("Date,EmployeeCode,EmployeeName,Department,Method,Shift,CheckIn,CheckOut,BreakMinutes,WorkedMinutes,OvertimeMinutes,LateMinutes,GpsStatus,Status,Notes".AsMemory(), cancellationToken);
+
+        await store.StreamAttendanceCsvAsync(
+            onRowAsync: async r =>
             {
-                r.Date.ToString("yyyy-MM-dd"),
-                r.EmployeeCode,
-                r.EmployeeName,
-                r.DepartmentName,
-                r.Method.ToString(),
-                r.ShiftName ?? string.Empty,
-                r.CheckInTime ?? string.Empty,
-                r.CheckOutTime ?? string.Empty,
-                r.TotalBreakMinutes.ToString(),
-                r.WorkedMinutes.ToString(),
-                r.OvertimeMinutes.ToString(),
-                r.LateByMinutes.ToString(),
-                gps,
-                r.Status.ToString(),
-                r.Notes
-            };
-            sb.AppendLine(string.Join(",", cols.Select(CsvEscape)));
-        }
+                // Ensure non-managers never receive another employee's GPS coordinates in exports.
+                if (!canViewAllGps && r.EmployeeId != ownEmpId)
+                {
+                    StripGpsCoordinates(r);
+                }
 
-        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv; charset=utf-8", $"attendance-{DateTime.UtcNow:yyyyMMdd}.csv");
+                var gps = r.CheckInLocation?.VerificationStatus.ToString() ?? "NotRequired";
+                var cols = new[]
+                {
+                    r.Date.ToString("yyyy-MM-dd"),
+                    r.EmployeeCode,
+                    r.EmployeeName,
+                    r.DepartmentName,
+                    r.Method.ToString(),
+                    r.ShiftName ?? string.Empty,
+                    r.CheckInTime ?? string.Empty,
+                    r.CheckOutTime ?? string.Empty,
+                    r.TotalBreakMinutes.ToString(),
+                    r.WorkedMinutes.ToString(),
+                    r.OvertimeMinutes.ToString(),
+                    r.LateByMinutes.ToString(),
+                    gps,
+                    r.Status.ToString(),
+                    r.Notes
+                };
+                await writer.WriteLineAsync(string.Join(",", cols.Select(CsvEscape)).AsMemory(), cancellationToken);
+            },
+            startDate: startDate,
+            endDate: endDate,
+            employeeId: employeeId,
+            departmentId: departmentId,
+            status: status,
+            scopedEmployeeIds: scopedIds,
+            cancellationToken: cancellationToken);
+
+        await writer.FlushAsync(cancellationToken);
     }
 
     [HttpPost("check-in")]
@@ -182,6 +246,11 @@ public class AttendanceController(HrDataStore store, AttendanceService attendanc
         }
 
         var (record, action) = store.SelfRecordAttendance(email, fullName);
+        var (actorId, roleCode) = GetActor();
+        store.LogAudit(actorId, email, roleCode,
+            $"attendance.self_{action.ToLowerInvariant()}", "Attendance", "AttendanceRecord", record.Id.ToString(),
+            null, new { record.Date, action },
+            HttpContext.Connection.RemoteIpAddress?.ToString(), Request.Headers.UserAgent.ToString());
         return Ok(new { action, record });
     }
 

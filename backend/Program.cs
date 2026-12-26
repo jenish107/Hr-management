@@ -1,21 +1,37 @@
+using System.IO.Compression;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using HrManagement.Backend.Authorization;
 using HrManagement.Backend.Data;
+using HrManagement.Backend.Extensions;
 using HrManagement.Backend.Middleware;
 using HrManagement.Backend.Models;
 using HrManagement.Backend.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 
 LoadDotEnv(Path.Combine(Directory.GetCurrentDirectory(), ".env"));
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.Configure<MongoDbSettings>(builder.Configuration.GetSection("MongoDb"));
+builder.Services.AddMongoDb(builder.Configuration);
 builder.Services.Configure<GmailSmtpSettings>(builder.Configuration.GetSection("GmailSmtp"));
 builder.Services.Configure<AuthSettings>(builder.Configuration.GetSection("Auth"));
+
+var signingKey = builder.Configuration["Auth:SigningKey"];
+if (string.IsNullOrWhiteSpace(signingKey) || signingKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Auth__SigningKey (Auth:SigningKey) must be configured via environment variable or secrets and be at least 32 characters long.");
+}
+if (!builder.Environment.IsDevelopment() &&
+    signingKey.Contains("Change-In-Production", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException(
+        "Auth__SigningKey must not use a placeholder value in non-development environments.");
+}
 
 builder.Services.AddSingleton<HrDataStore>();
 builder.Services.AddSingleton<AttendanceService>();
@@ -56,6 +72,21 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+
 builder.Services
     .AddControllersWithViews()
     .AddJsonOptions(options =>
@@ -80,8 +111,10 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+app.UseMiddleware<RequestTimingMiddleware>();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseResponseCompression();
 
 if (!app.Environment.IsDevelopment())
 {

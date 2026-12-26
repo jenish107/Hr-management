@@ -425,7 +425,17 @@ export function OffboardingDetailPage() {
                 ariaLabel="Clearance due date"
               />
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <label
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'end',
+                gap: '0.5rem',
+                minHeight: 38,
+                cursor: 'pointer',
+              }}
+            >
               <input
                 type="checkbox"
                 checked={taskRequired}
@@ -537,7 +547,17 @@ export function OffboardingDetailPage() {
                 onChange={(e) => setSettlementAmount(e.target.value)}
               />
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <label
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'end',
+                gap: '0.5rem',
+                minHeight: 38,
+                cursor: 'pointer',
+              }}
+            >
               <input
                 type="checkbox"
                 checked={deactivateAccount}
@@ -593,7 +613,17 @@ export function OffboardingDetailPage() {
                   onChange={(e) => setRating(e.target.value)}
                 />
               </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <label
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'end',
+                gap: '0.5rem',
+                minHeight: 38,
+                cursor: 'pointer',
+              }}
+            >
                 <input
                   type="checkbox"
                   checked={wouldRecommend}
@@ -603,7 +633,17 @@ export function OffboardingDetailPage() {
                 <span>Would recommend company</span>
               </label>
               {canManage && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <label
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'end',
+                gap: '0.5rem',
+                minHeight: 38,
+                cursor: 'pointer',
+              }}
+            >
                   <input
                     type="checkbox"
                     checked={eligibleRehire}

@@ -1,6 +1,5 @@
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -24,14 +23,12 @@ public sealed class HelpdeskService
     };
 
     public HelpdeskService(
-        IOptions<MongoDbSettings> options,
+        IMongoDatabase db,
         HrDataStore store,
         PlatformModulesService platformService)
     {
         _store = store;
         _platformService = platformService;
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _tickets = db.GetCollection<HelpdeskTicket>("helpdesk_tickets");
         _messages = db.GetCollection<HelpdeskMessage>("helpdesk_messages");

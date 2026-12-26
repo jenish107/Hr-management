@@ -435,7 +435,17 @@ export function OnboardingDetailPage() {
                 ariaLabel="Task due date"
               />
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <label
+              style={{
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'end',
+                gap: '0.5rem',
+                minHeight: 38,
+                cursor: 'pointer',
+              }}
+            >
               <input
                 type="checkbox"
                 checked={taskRequired}

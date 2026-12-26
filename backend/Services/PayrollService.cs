@@ -1,7 +1,6 @@
 using System.Net;
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -20,14 +19,12 @@ public sealed class PayrollService
     private readonly IMongoCollection<LeaveRequest> _leaves;
 
     public PayrollService(
-        IOptions<MongoDbSettings> options,
+        IMongoDatabase db,
         HrDataStore store,
         ApprovalWorkflowService workflowService)
     {
         _store = store;
         _workflowService = workflowService;
-        var client = new MongoClient(options.Value.ConnectionString);
-        var db = client.GetDatabase(options.Value.DatabaseName);
 
         _rules = db.GetCollection<PayrollRuleConfig>("payroll_rules");
         _rates = db.GetCollection<ExchangeRateRecord>("exchange_rates");

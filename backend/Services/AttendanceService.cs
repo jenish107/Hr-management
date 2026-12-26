@@ -1,6 +1,5 @@
 using HrManagement.Backend.Data;
 using HrManagement.Backend.Models;
-using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 
 namespace HrManagement.Backend.Services;
@@ -15,12 +14,9 @@ public sealed class AttendanceService
     private readonly IMongoCollection<Employee> _employees;
     private readonly IMongoCollection<Department> _departments;
 
-    public AttendanceService(IOptions<MongoDbSettings> options, HrDataStore store)
+    public AttendanceService(IMongoDatabase db, HrDataStore store)
     {
         _store = store;
-        var settings = options.Value;
-        var client = new MongoClient(settings.ConnectionString);
-        var db = client.GetDatabase(settings.DatabaseName);
 
         _attendance = db.GetCollection<AttendanceRecord>("attendance_records");
         _offices = db.GetCollection<OfficeLocation>("office_locations");

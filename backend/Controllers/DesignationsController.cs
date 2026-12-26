@@ -14,9 +14,11 @@ public class DesignationsController(HrDataStore store) : ControllerBase
 {
     [HttpGet]
     [HasPermission(PermissionKeys.EmployeeView)]
-    public ActionResult<IEnumerable<DesignationViewModel>> GetAll([FromQuery] int? departmentId)
+    public async Task<ActionResult<IEnumerable<DesignationViewModel>>> GetAll(
+        [FromQuery] int? departmentId,
+        CancellationToken cancellationToken = default)
     {
-        return Ok(store.GetDesignations(departmentId));
+        return Ok(await store.GetDesignationsAsync(departmentId, cancellationToken));
     }
 
     [HttpGet("{id:int}")]

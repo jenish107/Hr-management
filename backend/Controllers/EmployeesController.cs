@@ -15,110 +15,112 @@ public class EmployeesController(HrDataStore store) : ControllerBase
 {
     [HttpGet]
     [HasPermission(PermissionKeys.EmployeeView)]
-    public ActionResult<PagedEmployeesResult> GetAll(
+    public async Task<ActionResult<PagedEmployeesResult>> GetAll(
         [FromQuery] string? search,
         [FromQuery] int? departmentId,
         [FromQuery] int? designationId,
         [FromQuery] EmployeeStatus? status,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
         var safePage = Math.Max(1, page);
-        var safePageSize = Math.Clamp(pageSize, 1, 200);
+        var safePageSize = Math.Clamp(pageSize, 1, 100);
 
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
-        var canViewSalary = CanViewSalary(roleCode);
-        var ownEmpId = GetOwnEmployeeId(userId);
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
 
-        if (scopedIds is null && !designationId.HasValue)
-        {
-            var paged = store.GetEmployeesPaged(search, departmentId, status, safePage, safePageSize);
-            foreach (var item in paged.Items)
-            {
-                store.EnrichEmployee(item);
-                if (!canViewSalary) item.Salary = 0;
-            }
-            return Ok(paged);
-        }
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
+        var ownEmpIdTask = store.GetOwnEmployeeIdAsync(userId, cancellationToken);
 
-        var filtered = store.GetEmployees(search, departmentId, status)
-            .Where(e => scopedIds is null || scopedIds.Contains(e.Id))
-            .Where(e => !designationId.HasValue || e.DesignationId == designationId.Value)
-            .ToList();
+        await Task.WhenAll(scopedIdsTask, permsTask, ownEmpIdTask);
 
-        var totalCount = filtered.Count;
-        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)safePageSize));
-        var clampedPage = Math.Clamp(safePage, 1, totalPages);
-        var items = filtered.Skip((clampedPage - 1) * safePageSize).Take(safePageSize).ToList();
+        var canViewSalary = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.EmployeeSalaryView, StringComparer.OrdinalIgnoreCase);
 
-        foreach (var item in items)
-        {
-            store.EnrichEmployee(item);
-            if (!canViewSalary && item.Id != ownEmpId)
-            {
-                item.Salary = 0;
-            }
-        }
+        var paged = await store.GetEmployeesPagedAsync(
+            search: search,
+            departmentId: departmentId,
+            designationId: designationId,
+            status: status,
+            scopedEmployeeIds: scopedIdsTask.Result,
+            canViewSalary: canViewSalary,
+            ownEmployeeId: ownEmpIdTask.Result,
+            page: safePage,
+            pageSize: safePageSize,
+            cancellationToken: cancellationToken);
 
-        return Ok(new PagedEmployeesResult
-        {
-            Items = items,
-            TotalCount = totalCount,
-            Page = clampedPage,
-            PageSize = safePageSize,
-            TotalPages = totalPages
-        });
+        return Ok(paged);
     }
 
     [HttpGet("export")]
     [HasPermission(PermissionKeys.EmployeeView)]
-    public IActionResult ExportCsv(
+    public async Task ExportCsv(
         [FromQuery] string? search,
         [FromQuery] int? departmentId,
         [FromQuery] int? designationId,
-        [FromQuery] EmployeeStatus? status)
+        [FromQuery] EmployeeStatus? status,
+        CancellationToken cancellationToken = default)
     {
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
-        var canViewSalary = CanViewSalary(roleCode);
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
 
-        var rows = store.GetEmployees(search, departmentId, status)
-            .Where(e => scopedIds is null || scopedIds.Contains(e.Id))
-            .Where(e => !designationId.HasValue || e.DesignationId == designationId.Value)
-            .Select(e => store.EnrichEmployee(e)!)
-            .ToList();
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
 
-        var sb = new StringBuilder();
+        await Task.WhenAll(scopedIdsTask, permsTask);
+
+        var canViewSalary = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.EmployeeSalaryView, StringComparer.OrdinalIgnoreCase);
+
+        Response.ContentType = "text/csv; charset=utf-8";
+        Response.Headers.ContentDisposition = $"attachment; filename=\"employees-{DateTime.UtcNow:yyyyMMdd}.csv\"";
+
+        await using var writer = new StreamWriter(Response.Body, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), bufferSize: 64 * 1024, leaveOpen: true);
+
         var header = canViewSalary
             ? "EmployeeCode,FullName,Email,Phone,JobTitle,Designation,Department,Branch,Manager,TeamLeader,EmploymentType,Country,Currency,Salary,HireDate,Status"
             : "EmployeeCode,FullName,Email,Phone,JobTitle,Designation,Department,Branch,Manager,TeamLeader,EmploymentType,Country,HireDate,Status";
-        sb.AppendLine(header);
+        await writer.WriteLineAsync(header.AsMemory(), cancellationToken);
 
-        foreach (var e in rows)
-        {
-            var baseCols = new[]
+        var exportedCount = await store.StreamEmployeesCsvAsync(
+            onRowAsync: async e =>
             {
-                e.EmployeeCode,
-                e.FullName,
-                e.Email,
-                e.Phone,
-                e.JobTitle,
-                e.DesignationTitle ?? string.Empty,
-                e.DepartmentName,
-                e.Branch,
-                e.ManagerName ?? string.Empty,
-                e.TeamLeaderName ?? string.Empty,
-                e.EmploymentType.ToString(),
-                e.Country
-            };
+                var baseCols = new[]
+                {
+                    e.EmployeeCode,
+                    e.FullName,
+                    e.Email,
+                    e.Phone,
+                    e.JobTitle,
+                    e.DesignationTitle ?? string.Empty,
+                    e.DepartmentName,
+                    e.Branch,
+                    e.ManagerName ?? string.Empty,
+                    e.TeamLeaderName ?? string.Empty,
+                    e.EmploymentType.ToString(),
+                    e.Country
+                };
 
-            var fields = canViewSalary
-                ? baseCols.Concat([e.PayrollCurrency, e.Salary.ToString("0.00"), e.HireDate.ToString("yyyy-MM-dd"), e.Status.ToString()])
-                : baseCols.Concat([e.HireDate.ToString("yyyy-MM-dd"), e.Status.ToString()]);
+                var fields = canViewSalary
+                    ? baseCols.Concat([e.PayrollCurrency, e.Salary.ToString("0.00"), e.HireDate.ToString("yyyy-MM-dd"), e.Status.ToString()])
+                    : baseCols.Concat([e.HireDate.ToString("yyyy-MM-dd"), e.Status.ToString()]);
 
-            sb.AppendLine(string.Join(",", fields.Select(CsvEscape)));
-        }
+                await writer.WriteLineAsync(string.Join(",", fields.Select(CsvEscape)).AsMemory(), cancellationToken);
+            },
+            search: search,
+            departmentId: departmentId,
+            designationId: designationId,
+            status: status,
+            scopedEmployeeIds: scopedIdsTask.Result,
+            cancellationToken: cancellationToken);
+
+        await writer.FlushAsync(cancellationToken);
 
         store.LogAudit(
             userId,
@@ -129,29 +131,38 @@ public class EmployeesController(HrDataStore store) : ControllerBase
             "Employee",
             null,
             null,
-            new { count = rows.Count, includedSalary = canViewSalary },
+            new { count = exportedCount, includedSalary = canViewSalary },
             HttpContext.Connection.RemoteIpAddress?.ToString(),
             Request.Headers.UserAgent.ToString());
-
-        var bytes = Encoding.UTF8.GetBytes(sb.ToString());
-        return File(bytes, "text/csv; charset=utf-8", $"employees-{DateTime.UtcNow:yyyyMMdd}.csv");
     }
 
     [HttpGet("{id:int}")]
     [HasPermission(PermissionKeys.EmployeeView)]
-    public ActionResult<EmployeeViewModel> GetById(int id)
+    public async Task<ActionResult<EmployeeViewModel>> GetById(int id, CancellationToken cancellationToken = default)
     {
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
+        var isSuperAdmin = string.Equals(roleCode, nameof(UserRole.SuperAdmin), StringComparison.OrdinalIgnoreCase);
+
+        var scopedIdsTask = store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
+        var permsTask = isSuperAdmin
+            ? Task.FromResult(new List<string>())
+            : store.GetPermissionsForRoleAsync(roleCode, cancellationToken);
+        var ownEmpIdTask = store.GetOwnEmployeeIdAsync(userId, cancellationToken);
+
+        await Task.WhenAll(scopedIdsTask, permsTask, ownEmpIdTask);
+
+        var scopedIds = scopedIdsTask.Result;
         if (scopedIds is not null && !scopedIds.Contains(id))
         {
             return Forbid();
         }
 
-        var employee = store.GetEmployeeById(id);
+        var employee = await store.GetEmployeeByIdAsync(id, cancellationToken);
         if (employee is null) return NotFound();
 
-        if (!CanViewSalary(roleCode) && id != GetOwnEmployeeId(userId))
+        var canViewSalary = isSuperAdmin ||
+            permsTask.Result.Contains(PermissionKeys.EmployeeSalaryView, StringComparer.OrdinalIgnoreCase);
+        if (!canViewSalary && id != ownEmpIdTask.Result)
         {
             employee.Salary = 0;
         }
@@ -161,16 +172,16 @@ public class EmployeesController(HrDataStore store) : ControllerBase
 
     [HttpGet("{id:int}/history")]
     [HasPermission(PermissionKeys.EmployeeView)]
-    public ActionResult<IEnumerable<EmployeeHistoryEntry>> GetHistory(int id)
+    public async Task<ActionResult<IEnumerable<EmployeeHistoryEntry>>> GetHistory(int id, CancellationToken cancellationToken = default)
     {
         var (userId, roleCode) = GetActor();
-        var scopedIds = store.GetScopedEmployeeIds(userId, roleCode);
+        var scopedIds = await store.GetScopedEmployeeIdsAsync(userId, roleCode, cancellationToken);
         if (scopedIds is not null && !scopedIds.Contains(id))
         {
             return Forbid();
         }
 
-        return Ok(store.GetEmployeeHistory(id));
+        return Ok(await store.GetEmployeeHistoryAsync(id, cancellationToken));
     }
 
     [HttpPost("{id:int}/lifecycle")]
