@@ -1,4 +1,4 @@
-import { Layers, X } from 'lucide-react';
+import { Layers, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { appConfig } from '../../../config/appConfig';
 import { useAuth } from '../../../hooks/useAuth';
@@ -7,6 +7,8 @@ import { SIDEBAR_NAV_GROUPS, SIDEBAR_NAV_ITEMS } from './navItems';
 interface SidebarProps {
   pendingLeavesCount: number;
   mobileOpen?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   onCloseMobile?: () => void;
 }
 
@@ -20,6 +22,8 @@ function getInitials(name?: string): string {
 export function Sidebar({
   pendingLeavesCount,
   mobileOpen = false,
+  collapsed = false,
+  onToggleCollapse,
   onCloseMobile,
 }: SidebarProps) {
   const { user, hasPermission } = useAuth();
@@ -39,7 +43,7 @@ export function Sidebar({
         />
       )}
       <aside
-        className={`sidebar ${mobileOpen ? 'sidebar--open' : ''}`}
+        className={`sidebar ${mobileOpen ? 'sidebar--open' : ''} ${collapsed ? 'sidebar--collapsed' : ''}`}
         aria-label="Sidebar Navigation"
       >
         <div className="sidebar-brand-row">
@@ -52,6 +56,18 @@ export function Sidebar({
               <div className="brand-tag">Enterprise HR Suite</div>
             </div>
           </div>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              onClick={onToggleCollapse}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+            >
+              {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            </button>
+          )}
           <button
             type="button"
             className="sidebar-close-btn"
@@ -74,6 +90,7 @@ export function Sidebar({
                     key={path}
                     to={path}
                     onClick={onCloseMobile}
+                    title={collapsed ? label : undefined}
                     className={({ isActive }) =>
                       `nav-item ${isActive ? 'nav-item--active' : ''}`
                     }
@@ -96,7 +113,7 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          <div className="sidebar-user-card">
+          <div className="sidebar-user-card" title={collapsed ? (user?.fullName ?? 'Team Member') : undefined}>
             <div className="avatar avatar--sm" aria-hidden="true">
               {getInitials(user?.fullName)}
             </div>

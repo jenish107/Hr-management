@@ -16,6 +16,7 @@ import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { StatCard } from '../../components/common/StatCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { STALE_TIMES } from '../../config/queryClient';
@@ -256,7 +257,7 @@ export function HelpdeskPage() {
         </div>
 
         {listQuery.isLoading ? (
-          <div className="state-box">Loading tickets...</div>
+          <SkeletonTable rows={6} columns={7} label="Loading tickets" />
         ) : listQuery.isError ? (
           <div className="state-box state-box--error stack-md">
             <p>
@@ -396,8 +397,8 @@ export function HelpdeskPage() {
               <Button variant="secondary" type="button" onClick={createModal.close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Submitting...' : 'Submit Ticket'}
+              <Button type="submit" loading={createMutation.isPending} loadingText="Submitting...">
+                Submit Ticket
               </Button>
             </div>
           </form>

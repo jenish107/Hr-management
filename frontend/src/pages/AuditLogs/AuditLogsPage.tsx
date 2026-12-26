@@ -3,8 +3,11 @@ import { ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { EmptyState } from '../../components/common/EmptyState';
+import { ErrorState } from '../../components/common/ErrorState';
+import { TableLoader } from '../../components/common/Loading';
 import { Pagination } from '../../components/common/Pagination';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
@@ -70,19 +73,25 @@ export function AuditLogsPage() {
           </div>
         </div>
 
-        {error && <div className="state-box state-box--error">{error}</div>}
+        {error && (
+          <ErrorState
+            title="Unable to load audit logs"
+            message={error}
+            onRetry={() => void query.refetch()}
+          />
+        )}
 
         {query.isPending ? (
-          <div className="state-box">Loading audit logs...</div>
+          <SkeletonTable rows={8} columns={7} label="Loading audit logs" />
         ) : !data || data.items.length === 0 ? (
           <EmptyState
-            icon={<ShieldAlert size={28} />}
+            icon={<ShieldAlert size={24} />}
             title="No audit events found"
             description="Administrative, authentication, and permission changes will appear here automatically."
           />
         ) : (
-          <>
-            <div className="table-wrap">
+          <TableLoader loading={query.isFetching} label="Refreshing audit logs...">
+            <div className="table-wrap table-wrap--scrollable">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -126,7 +135,7 @@ export function AuditLogsPage() {
               pageSize={data.pageSize}
               onPageChange={setPage}
             />
-          </>
+          </TableLoader>
         )}
       </section>
     </div>

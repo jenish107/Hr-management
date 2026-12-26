@@ -309,12 +309,13 @@ export function LoginPage() {
                   </div>
                 </label>
 
-                <Button type="submit" className={styles.submitBtn} disabled={submitting}>
-                  {submitting
-                    ? 'Sending OTP...'
-                    : mode === 'login'
-                      ? 'Sign In & Send OTP'
-                      : 'Create Account & Send OTP'}
+                <Button
+                  type="submit"
+                  className={styles.submitBtn}
+                  loading={submitting}
+                  loadingText="Sending OTP..."
+                >
+                  {mode === 'login' ? 'Sign In & Send OTP' : 'Create Account & Send OTP'}
                 </Button>
               </form>
             </>
@@ -348,8 +349,13 @@ export function LoginPage() {
                 </div>
               </label>
 
-              <Button type="submit" className={styles.submitBtn} disabled={submitting}>
-                {submitting ? 'Verifying...' : 'Verify OTP & Enter Workspace'}
+              <Button
+                type="submit"
+                className={styles.submitBtn}
+                loading={submitting}
+                loadingText="Verifying..."
+              >
+                Verify OTP &amp; Enter Workspace
               </Button>
 
               <div className={styles.otpActions}>

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { FullScreenLoader, PageLoader } from '../components/common/Loading';
 import { MainLayout } from '../components/layout/MainLayout';
 import { HrDataProvider } from '../context/HrDataContext';
 import { useAuth } from '../hooks/useAuth';
@@ -36,14 +37,14 @@ const NotFoundPage = lazy(() => import('../pages/NotFound').then((m) => ({ defau
 function PublicLoginRoute() {
   const { isAuthenticated, isInitializing } = useAuth();
   if (isInitializing) {
-    return <div className="state-box">Verifying session...</div>;
+    return <FullScreenLoader label="Verifying session..." />;
   }
   return isAuthenticated ? <Navigate to="/dashboard" replace /> : <LoginPage />;
 }
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<div className="state-box">Loading page...</div>}>
+    <Suspense fallback={<PageLoader label="Loading page..." />}>
       <Routes>
         <Route path="/login" element={<PublicLoginRoute />} />
 

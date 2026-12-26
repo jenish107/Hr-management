@@ -5,7 +5,10 @@ import { Link, useParams } from 'react-router-dom';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
+import { ErrorState } from '../../components/common/ErrorState';
+import { SkeletonCard, SkeletonForm } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { TabPanel, Tabs } from '../../components/common/Tabs';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { EmployeeModal } from '../../features/employees/components/EmployeeModal';
@@ -113,14 +116,25 @@ export function EmployeeProfilePage() {
     ]);
   };
 
-  if (loading) return <div className="state-box">Loading employee profile...</div>;
+  if (loading) {
+    return (
+      <div className="stack-lg">
+        <SkeletonCard lines={2} showIcon={false} />
+        <SkeletonForm fields={8} />
+      </div>
+    );
+  }
   if (error || !employee) {
     return (
       <div className="stack-md">
         <Link to="/employees" style={{ color: 'var(--primary)', textDecoration: 'none', fontSize: 13 }}>
           ← Back to Employees
         </Link>
-        <div className="state-box state-box--error">{error ?? 'Employee not found.'}</div>
+        <ErrorState
+          title="Employee not found"
+          message={error ?? 'Employee profile could not be loaded.'}
+          onRetry={() => void employeeQuery.refetch()}
+        />
       </div>
     );
   }
@@ -186,19 +200,14 @@ export function EmployeeProfilePage() {
         </div>
       </section>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {TABS.map((t) => (
-          <Button
-            key={t.key}
-            size="sm"
-            variant={tab === t.key ? 'primary' : 'secondary'}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </Button>
-        ))}
-      </div>
+      <Tabs
+        ariaLabel="Employee profile sections"
+        value={tab}
+        onChange={setTab}
+        items={TABS.map((t) => ({ value: t.key, label: t.label }))}
+      />
 
+      <TabPanel key={tab}>
       <section className="card">
         {tab === 'personal' && (
           <div className="two-col-grid">
@@ -442,6 +451,7 @@ export function EmployeeProfilePage() {
           )
         )}
       </section>
+      </TabPanel>
 
       {canEdit && editModal.isOpen && (
         <EmployeeModal

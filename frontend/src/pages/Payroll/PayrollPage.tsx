@@ -5,7 +5,9 @@ import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Tabs } from '../../components/common/Tabs';
 import { env } from '../../config/env';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
@@ -195,53 +197,23 @@ export function PayrollPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'International Payroll' }]} />
 
-      <div className="tab-group" role="tablist" aria-label="Payroll sections">
-        {canViewAll && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'runs'}
-            className={`tab-btn ${tab === 'runs' ? 'tab-btn--active' : ''}`}
-            onClick={() => setTab('runs')}
-          >
-            <DollarSign size={14} aria-hidden="true" />
-            <span>Payroll Runs ({runs.length})</span>
-          </button>
-        )}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'payslips'}
-          className={`tab-btn ${tab === 'payslips' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('payslips')}
-        >
-          <FileText size={14} aria-hidden="true" />
-          <span>My Payslips ({myPayslips.length})</span>
-        </button>
-        {canViewAll && (
-          <>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'rules'}
-              className={`tab-btn ${tab === 'rules' ? 'tab-btn--active' : ''}`}
-              onClick={() => setTab('rules')}
-            >
-              <Globe size={14} aria-hidden="true" />
-              <span>Country Rules ({rules.length})</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'rates'}
-              className={`tab-btn ${tab === 'rates' ? 'tab-btn--active' : ''}`}
-              onClick={() => setTab('rates')}
-            >
-              Exchange Rates ({rates.length})
-            </button>
-          </>
-        )}
-      </div>
+      <Tabs
+        ariaLabel="Payroll sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          ...(canViewAll
+            ? [{ value: 'runs' as PayrollTab, label: 'Payroll Runs', badge: runs.length, icon: <DollarSign size={14} aria-hidden="true" /> }]
+            : []),
+          { value: 'payslips', label: 'My Payslips', badge: myPayslips.length, icon: <FileText size={14} aria-hidden="true" /> },
+          ...(canViewAll
+            ? [
+                { value: 'rules' as PayrollTab, label: 'Country Rules', badge: rules.length, icon: <Globe size={14} aria-hidden="true" /> },
+                { value: 'rates' as PayrollTab, label: 'Exchange Rates', badge: rates.length },
+              ]
+            : []),
+        ]}
+      />
 
       {notice && <div className="notice-banner" role="status">{notice}</div>}
       {error && <div className="state-box state-box--error" role="alert">{error}</div>}
@@ -287,7 +259,9 @@ export function PayrollPage() {
             <div className="card-header">
               <h2>Payroll Runs</h2>
             </div>
-            {runs.length === 0 ? (
+            {runsQuery.isPending ? (
+              <SkeletonTable rows={5} columns={8} label="Loading payroll runs" />
+            ) : runs.length === 0 ? (
               <EmptyState title="No payroll runs yet" description="Generate your first international payroll run above." />
             ) : (
               <div className="table-wrap">
@@ -346,7 +320,9 @@ export function PayrollPage() {
           <div className="card-header">
             <h2>My Payslips</h2>
           </div>
-          {myPayslips.length === 0 ? (
+          {payslipsQuery.isPending ? (
+            <SkeletonTable rows={4} columns={7} label="Loading payslips" />
+          ) : myPayslips.length === 0 ? (
             <EmptyState title="No payslips available" description="Your generated payslips will appear here after payroll runs." />
           ) : (
             <div className="table-wrap">

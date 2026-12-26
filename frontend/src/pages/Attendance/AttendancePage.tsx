@@ -15,6 +15,8 @@ import { DatePicker } from '../../components/common/DatePicker';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { TabPanel, Tabs } from '../../components/common/Tabs';
+import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { AttendanceModal } from '../../features/attendance/components/AttendanceModal';
@@ -311,59 +313,23 @@ export function AttendancePage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Attendance' }]} />
 
-      <div className="tab-group" role="tablist" aria-label="Attendance sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'my'}
-          className={`tab-btn ${tab === 'my' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('my')}
-        >
-          <Clock size={14} aria-hidden="true" />
-          <span>My Attendance</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'logs'}
-          className={`tab-btn ${tab === 'logs' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('logs')}
-        >
-          Logs &amp; Reports
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'corrections'}
-          className={`tab-btn ${tab === 'corrections' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('corrections')}
-        >
-          Corrections ({corrections.filter((c) => c.status === 'Pending').length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'shifts'}
-          className={`tab-btn ${tab === 'shifts' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('shifts')}
-        >
-          Shifts ({shifts.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'offices'}
-          className={`tab-btn ${tab === 'offices' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('offices')}
-        >
-          <MapPin size={14} aria-hidden="true" />
-          <span>Offices ({offices.length})</span>
-        </button>
-      </div>
+      <Tabs
+        ariaLabel="Attendance sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'my', label: 'My Attendance', icon: <Clock size={14} aria-hidden="true" /> },
+          { value: 'logs', label: 'Logs & Reports' },
+          { value: 'corrections', label: 'Corrections', badge: corrections.filter((c) => c.status === 'Pending').length },
+          { value: 'shifts', label: 'Shifts', badge: shifts.length },
+          { value: 'offices', label: 'Offices', badge: offices.length, icon: <MapPin size={14} aria-hidden="true" /> },
+        ]}
+      />
 
       {notice && <div className="notice-banner" role="status">{notice}</div>}
       {error && <div className="state-box state-box--error" role="alert">{error}</div>}
 
+      <TabPanel key={tab}>
       {tab === 'my' && (
         <section className="card stack-md">
           <div className="card-header">
@@ -399,13 +365,19 @@ export function AttendancePage() {
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-            <Button disabled={busy || Boolean(myTodayRecord?.checkInTime)} onClick={() => void handleClockAction('in')}>
+            <Button
+              loading={busy}
+              loadingText="Processing..."
+              disabled={Boolean(myTodayRecord?.checkInTime)}
+              onClick={() => void handleClockAction('in')}
+            >
               <CheckCircle2 size={15} />
-              <span>{busy ? 'Processing...' : 'Check In'}</span>
+              <span>Check In</span>
             </Button>
             <Button
               variant="secondary"
-              disabled={busy || !myTodayRecord?.checkInTime || Boolean(myTodayRecord?.checkOutTime)}
+              loading={busy}
+              disabled={!myTodayRecord?.checkInTime || Boolean(myTodayRecord?.checkOutTime)}
               onClick={() => void handleClockAction('out')}
             >
               <Clock size={15} />
@@ -414,7 +386,7 @@ export function AttendancePage() {
             {myTodayRecord?.checkInTime && !myTodayRecord?.checkOutTime && (
               <Button
                 variant="secondary"
-                disabled={busy}
+                loading={busy}
                 onClick={() => void handleBreakAction(activeBreak ? 'end' : 'start')}
               >
                 <Coffee size={15} />
@@ -457,9 +429,14 @@ export function AttendancePage() {
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <Button variant="secondary" disabled={exporting} onClick={() => void handleExport()}>
+              <Button
+                variant="secondary"
+                loading={exporting}
+                loadingText="Exporting..."
+                onClick={() => void handleExport()}
+              >
                 <Download size={15} />
-                <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+                <span>Export CSV</span>
               </Button>
               {canManage && (
                 <Button disabled={employees.employees.length === 0} onClick={modal.open}>
@@ -640,14 +617,16 @@ export function AttendancePage() {
                   <span>End (HH:mm)</span>
                   <input required value={newShift.endTime} onChange={(e) => setNewShift({ ...newShift, endTime: e.target.value })} />
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input type="checkbox" checked={newShift.isOvernight} onChange={(e) => setNewShift({ ...newShift, isOvernight: e.target.checked })} />
-                  <span>Overnight shift</span>
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input type="checkbox" checked={newShift.isFlexible} onChange={(e) => setNewShift({ ...newShift, isFlexible: e.target.checked })} />
-                  <span>Flexible shift</span>
-                </label>
+                <ToggleSwitch
+                  checked={newShift.isOvernight}
+                  label="Overnight shift"
+                  onChange={(checked) => setNewShift({ ...newShift, isOvernight: checked })}
+                />
+                <ToggleSwitch
+                  checked={newShift.isFlexible}
+                  label="Flexible shift"
+                  onChange={(checked) => setNewShift({ ...newShift, isFlexible: checked })}
+                />
                 <div className="form-actions">
                   <Button type="submit">Add Shift</Button>
                 </div>
@@ -758,6 +737,7 @@ export function AttendancePage() {
           </section>
         </div>
       )}
+      </TabPanel>
 
       {canManage && modal.isOpen && (
         <AttendanceModal

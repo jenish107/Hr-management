@@ -9,22 +9,11 @@ interface EmptyStateProps {
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        textAlign: 'center',
-        padding: '36px 20px',
-        gap: 10,
-        color: 'var(--text-muted)',
-      }}
-    >
-      {icon && <div style={{ opacity: 0.7 }}>{icon}</div>}
-      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{title}</div>
-      <div style={{ fontSize: 13, maxWidth: 380 }}>{description}</div>
-      {action && <div style={{ marginTop: 6 }}>{action}</div>}
+    <div className="empty-state">
+      {icon && <div className="empty-state__icon" aria-hidden="true">{icon}</div>}
+      <div className="empty-state__title">{title}</div>
+      <div className="empty-state__description">{description}</div>
+      {action && <div className="empty-state__action">{action}</div>}
     </div>
   );
 }

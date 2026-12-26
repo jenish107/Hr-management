@@ -1,4 +1,5 @@
-import { Button } from '../../components/common/Button';
+import { ErrorState } from '../../components/common/ErrorState';
+import { SkeletonDashboard } from '../../components/common/Skeleton';
 import { DashboardOverview } from '../../features/dashboard/components/DashboardOverview';
 import { useHrApp } from '../../hooks/useHrApp';
 
@@ -6,15 +7,17 @@ export function DashboardPage() {
   const { dashboard } = useHrApp();
 
   if (dashboard.loading && !dashboard.summary) {
-    return <div className="state-box">Loading workforce analytics...</div>;
+    return <SkeletonDashboard />;
   }
 
   if (dashboard.error) {
     return (
-      <div className="state-box state-box--error">
-        <p>{dashboard.error}</p>
-        <Button onClick={() => void dashboard.refresh()}>Retry</Button>
-      </div>
+      <ErrorState
+        title="Unable to load dashboard"
+        message={dashboard.error}
+        onRetry={() => void dashboard.refresh()}
+        retryLabel="Retry"
+      />
     );
   }
 

@@ -3,7 +3,11 @@ import { Briefcase, ChevronLeft, ChevronRight, Download, Pencil, Plus, Search, T
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
+import { EmptyState } from '../../components/common/EmptyState';
+import { ErrorState } from '../../components/common/ErrorState';
+import { TableLoader } from '../../components/common/Loading';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
@@ -154,9 +158,14 @@ export function EmployeesPage() {
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Button variant="secondary" disabled={exporting} onClick={() => void handleExport()}>
+          <Button
+            variant="secondary"
+            loading={exporting}
+            loadingText="Exporting..."
+            onClick={() => void handleExport()}
+          >
             <Download size={15} />
-            <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+            <span>Export CSV</span>
           </Button>
           {canManageDepts && (
             <Button variant="secondary" onClick={desigModal.open}>
@@ -173,7 +182,13 @@ export function EmployeesPage() {
         </div>
       </div>
 
-      {employees.error && <div className="state-box state-box--error">{employees.error}</div>}
+      {employees.error && (
+        <ErrorState
+          title="Unable to load employees"
+          message={employees.error}
+          onRetry={() => void employees.loadEmployees()}
+        />
+      )}
 
       <div className="card">
         <div className="card-header">
@@ -186,12 +201,16 @@ export function EmployeesPage() {
         </div>
 
         {employees.loading && employees.employees.length === 0 ? (
-          <div className="state-box">Loading employees...</div>
+          <SkeletonTable rows={8} columns={canViewSalary ? 7 : 6} showAvatar label="Loading employees" />
         ) : employees.employees.length === 0 ? (
-          <div className="state-box">No employees match the current filters.</div>
+          <EmptyState
+            icon={<Search size={22} />}
+            title="No employees found"
+            description="No employees match the current search and filter criteria."
+          />
         ) : (
-          <>
-            <div className="table-wrap">
+          <TableLoader loading={employees.loading} label="Updating directory...">
+            <div className="table-wrap table-wrap--scrollable">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -322,7 +341,7 @@ export function EmployeesPage() {
                 </button>
               </div>
             </div>
-          </>
+          </TableLoader>
         )}
       </div>
 

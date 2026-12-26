@@ -1,6 +1,8 @@
 import { Building2, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '../../components/common/Button';
+import { ErrorState } from '../../components/common/ErrorState';
+import { SkeletonCard } from '../../components/common/Skeleton';
 import { DepartmentModal } from '../../features/departments/components/DepartmentModal';
 import { useHrApp } from '../../hooks/useHrApp';
 import { useModal } from '../../hooks/useModal';
@@ -44,10 +46,20 @@ export function DepartmentsPage() {
         </Button>
       </div>
 
-      {departments.error && <div className="state-box state-box--error">{departments.error}</div>}
+      {departments.error && (
+        <ErrorState
+          title="Unable to load departments"
+          message={departments.error}
+          onRetry={() => void departments.loadDepartments()}
+        />
+      )}
 
       {departments.loading && departments.departments.length === 0 ? (
-        <div className="state-box">Loading departments...</div>
+        <div className="cards-grid" role="status" aria-busy="true" aria-label="Loading departments">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <SkeletonCard key={idx} lines={3} />
+          ))}
+        </div>
       ) : (
         <div className="cards-grid">
           {departments.departments.map((dept) => (

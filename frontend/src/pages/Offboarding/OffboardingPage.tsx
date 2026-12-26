@@ -17,6 +17,7 @@ import { DatePicker } from '../../components/common/DatePicker';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Modal } from '../../components/common/Modal';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { StatCard } from '../../components/common/StatCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { STALE_TIMES } from '../../config/queryClient';
@@ -261,7 +262,7 @@ export function OffboardingPage() {
         </div>
 
         {listQuery.isLoading ? (
-          <div className="state-box">Loading offboarding records...</div>
+          <SkeletonTable rows={6} columns={6} label="Loading offboarding records" />
         ) : listQuery.isError ? (
           <div className="state-box state-box--error stack-md">
             <p>
@@ -441,8 +442,8 @@ export function OffboardingPage() {
               <Button variant="secondary" type="button" onClick={createModal.close}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Saving...' : 'Create Offboarding'}
+              <Button type="submit" loading={createMutation.isPending} loadingText="Saving...">
+                Create Offboarding
               </Button>
             </div>
           </form>

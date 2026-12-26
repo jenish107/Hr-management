@@ -4,7 +4,10 @@ import { useMemo, useState } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
+import { SkeletonTable } from '../../components/common/Skeleton';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Tabs } from '../../components/common/Tabs';
+import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
@@ -149,38 +152,27 @@ export function AccessControlPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Access Control' }]} />
 
-      <div className="tab-group" role="tablist" aria-label="Access control sections">
-        {canManageUsers && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'users'}
-            className={`tab-btn ${tab === 'users' ? 'tab-btn--active' : ''}`}
-            onClick={() => setTab('users')}
-          >
-            <Users size={15} aria-hidden="true" />
-            <span>Users ({users.length})</span>
-          </button>
-        )}
-        {canViewRoles && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'roles'}
-            className={`tab-btn ${tab === 'roles' ? 'tab-btn--active' : ''}`}
-            onClick={() => setTab('roles')}
-          >
-            <Shield size={15} aria-hidden="true" />
-            <span>Roles &amp; Permissions ({roles.length})</span>
-          </button>
-        )}
-      </div>
+      <Tabs
+        ariaLabel="Access control sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          ...(canManageUsers
+            ? [{ value: 'users' as const, label: 'Users', badge: users.length, icon: <Users size={15} aria-hidden="true" /> }]
+            : []),
+          ...(canViewRoles
+            ? [{ value: 'roles' as const, label: 'Roles & Permissions', badge: roles.length, icon: <Shield size={15} aria-hidden="true" /> }]
+            : []),
+        ]}
+      />
 
       {displayError && <div className="state-box state-box--error" role="alert">{displayError}</div>}
       {notice && <div className="notice-banner" role="status">{notice}</div>}
 
       {loading ? (
-        <div className="state-box">Loading access control...</div>
+        <section className="card">
+          <SkeletonTable rows={6} columns={6} label="Loading access control" />
+        </section>
       ) : tab === 'users' ? (
         <section className="card">
           <div className="card-header">
@@ -230,14 +222,21 @@ export function AccessControlPage() {
                         {u.lastLoginAtUtc ? new Date(u.lastLoginAtUtc).toLocaleString() : 'Never'}
                       </td>
                       <td>
-                        <Button
-                          variant="secondary"
+                        <ToggleSwitch
                           size="sm"
-                          disabled={isSelf || (u.role === 'SuperAdmin' && currentUser?.role !== 'SuperAdmin')}
-                          onClick={() => handleStatusToggle(u)}
-                        >
-                          {u.isActive ? 'Deactivate' : 'Activate'}
-                        </Button>
+                          checked={u.isActive}
+                          loading={
+                            updateUserStatusMutation.isPending &&
+                            updateUserStatusMutation.variables?.userId === u.id
+                          }
+                          disabled={
+                            isSelf ||
+                            (u.role === 'SuperAdmin' && currentUser?.role !== 'SuperAdmin')
+                          }
+                          ariaLabel={`Toggle active status for ${u.fullName}`}
+                          showStateText
+                          onChange={() => handleStatusToggle(u)}
+                        />
                       </td>
                     </tr>
                   );

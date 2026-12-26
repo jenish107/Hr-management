@@ -7,6 +7,8 @@ import { DatePicker } from '../../components/common/DatePicker';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Select } from '../../components/common/Select';
 import { StatusBadge } from '../../components/common/StatusBadge';
+import { Tabs } from '../../components/common/Tabs';
+import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { useAuth } from '../../hooks/useAuth';
@@ -182,57 +184,20 @@ export function LeavesPage() {
     <div className="stack-lg">
       <Breadcrumbs items={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'Leave Management' }]} />
 
-      <div className="tab-group" role="tablist" aria-label="Leave management sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'requests'}
-          className={`tab-btn ${tab === 'requests' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('requests')}
-        >
-          Requests ({leaves.leaves.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'balances'}
-          className={`tab-btn ${tab === 'balances' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('balances')}
-        >
-          My Balances
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'holidays'}
-          className={`tab-btn ${tab === 'holidays' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('holidays')}
-        >
-          <Calendar size={14} aria-hidden="true" />
-          <span>Holidays ({holidays.length})</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'types'}
-          className={`tab-btn ${tab === 'types' ? 'tab-btn--active' : ''}`}
-          onClick={() => setTab('types')}
-        >
-          Leave Types ({types.length})
-        </button>
-        {canViewSettings && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'workflows'}
-            className={`tab-btn ${tab === 'workflows' ? 'tab-btn--active' : ''}`}
-            onClick={() => setTab('workflows')}
-          >
-            <GitBranch size={14} aria-hidden="true" />
-            <span>Workflows ({workflows.length})</span>
-          </button>
-        )}
-      </div>
+      <Tabs
+        ariaLabel="Leave management sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'requests', label: 'Requests', badge: leaves.leaves.length },
+          { value: 'balances', label: 'My Balances' },
+          { value: 'holidays', label: 'Holidays', badge: holidays.length, icon: <Calendar size={14} aria-hidden="true" /> },
+          { value: 'types', label: 'Leave Types', badge: types.length },
+          ...(canViewSettings
+            ? [{ value: 'workflows' as LeaveTab, label: 'Workflows', badge: workflows.length, icon: <GitBranch size={14} aria-hidden="true" /> }]
+            : []),
+        ]}
+      />
 
       {notice && <div className="notice-banner" role="status">{notice}</div>}
       {error && <div className="state-box state-box--error" role="alert">{error}</div>}
@@ -264,24 +229,13 @@ export function LeavesPage() {
                   ariaLabel="End date"
                 />
               </label>
-              <label
-                style={{
-                  display: 'flex',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  alignSelf: 'end',
-                  gap: 8,
-                  minHeight: 38,
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
+              <div style={{ display: 'flex', alignItems: 'flex-end', minHeight: 38 }}>
+                <ToggleSwitch
                   checked={isHalfDay}
-                  onChange={(e) => setIsHalfDay(e.target.checked)}
+                  label="Half-day leave (0.5d)"
+                  onChange={setIsHalfDay}
                 />
-                <span>Half-day leave (0.5d)</span>
-              </label>
+              </div>
               <label className="form-full">
                 <span>Reason *</span>
                 <input

@@ -3,7 +3,10 @@ import { Save } from 'lucide-react';
 import { useState, type SubmitEvent } from 'react';
 import { Breadcrumbs } from '../../components/common/Breadcrumbs';
 import { Button } from '../../components/common/Button';
+import { ErrorState } from '../../components/common/ErrorState';
 import { Select } from '../../components/common/Select';
+import { SkeletonForm } from '../../components/common/Skeleton';
+import { ToggleSwitch } from '../../components/common/ToggleSwitch';
 import { STALE_TIMES } from '../../config/queryClient';
 import { queryKeys } from '../../config/queryKeys';
 import { adminService } from '../../features/admin/services/adminService';
@@ -90,12 +93,21 @@ export function CompanySettingsPage() {
 
   const displayError = error ?? (query.error instanceof Error ? query.error.message : null);
 
-  if (query.isPending) return <div className="state-box">Loading company settings...</div>;
+  if (query.isPending) {
+    return (
+      <div className="stack-lg">
+        <SkeletonForm fields={8} />
+        <SkeletonForm fields={4} />
+      </div>
+    );
+  }
   if (!settings) {
     return (
-      <div className="state-box state-box--error">
-        {displayError ?? 'Settings unavailable.'}
-      </div>
+      <ErrorState
+        title="Settings unavailable"
+        message={displayError ?? 'Unable to load company settings.'}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
 
@@ -110,9 +122,9 @@ export function CompanySettingsPage() {
         <div className="card-header">
           <h2>Company Profile</h2>
           {canEdit && (
-            <Button type="submit" disabled={saveMutation.isPending}>
+            <Button type="submit" loading={saveMutation.isPending} loadingText="Saving...">
               <Save size={15} />
-              <span>{saveMutation.isPending ? 'Saving...' : 'Save Settings'}</span>
+              <span>Save Settings</span>
             </Button>
           )}
         </div>
@@ -296,52 +308,46 @@ export function CompanySettingsPage() {
             />
           </label>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, fontSize: 13 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              disabled={!canEdit}
-              checked={settings.attendance.allowWebAttendance}
-              onChange={(e) =>
-                updateSettings({
-                  ...settings,
-                  attendance: { ...settings.attendance, allowWebAttendance: e.target.checked },
-                })
-              }
-            />
-            Allow web attendance
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              disabled={!canEdit}
-              checked={settings.attendance.allowGpsAttendance}
-              onChange={(e) =>
-                updateSettings({
-                  ...settings,
-                  attendance: { ...settings.attendance, allowGpsAttendance: e.target.checked },
-                })
-              }
-            />
-            Allow GPS attendance
-          </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <input
-              type="checkbox"
-              disabled={!canEdit}
-              checked={settings.attendance.requireGpsForOfficeStaff}
-              onChange={(e) =>
-                updateSettings({
-                  ...settings,
-                  attendance: {
-                    ...settings.attendance,
-                    requireGpsForOfficeStaff: e.target.checked,
-                  },
-                })
-              }
-            />
-            Require GPS for office staff
-          </label>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, fontSize: 13 }}>
+          <ToggleSwitch
+            disabled={!canEdit}
+            checked={settings.attendance.allowWebAttendance}
+            label="Allow web attendance"
+            description="Check in/out from browser"
+            onChange={(checked) =>
+              updateSettings({
+                ...settings,
+                attendance: { ...settings.attendance, allowWebAttendance: checked },
+              })
+            }
+          />
+          <ToggleSwitch
+            disabled={!canEdit}
+            checked={settings.attendance.allowGpsAttendance}
+            label="Allow GPS attendance"
+            description="Verify geofence location"
+            onChange={(checked) =>
+              updateSettings({
+                ...settings,
+                attendance: { ...settings.attendance, allowGpsAttendance: checked },
+              })
+            }
+          />
+          <ToggleSwitch
+            disabled={!canEdit}
+            checked={settings.attendance.requireGpsForOfficeStaff}
+            label="Require GPS for office staff"
+            description="Enforce location check for on-site employees"
+            onChange={(checked) =>
+              updateSettings({
+                ...settings,
+                attendance: {
+                  ...settings.attendance,
+                  requireGpsForOfficeStaff: checked,
+                },
+              })
+            }
+          />
         </div>
       </section>
 

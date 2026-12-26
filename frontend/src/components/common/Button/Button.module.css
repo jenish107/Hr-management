@@ -13,12 +13,20 @@
   cursor: pointer;
   white-space: nowrap;
   transition: background-color var(--transition-fast), border-color var(--transition-fast),
-    color var(--transition-fast), box-shadow var(--transition-fast);
+    color var(--transition-fast), box-shadow var(--transition-fast), transform 100ms ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.58;
   cursor: not-allowed;
+}
+
+.btn--loading {
+  cursor: progress;
 }
 
 .btn--primary {
@@ -29,6 +37,7 @@
 
 .btn--primary:hover:not(:disabled) {
   background: var(--primary-hover);
+  box-shadow: var(--shadow);
 }
 
 .btn--primary:active:not(:disabled) {
@@ -45,6 +54,28 @@
 .btn--secondary:hover:not(:disabled) {
   background: var(--surface-muted);
   border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.btn--outline {
+  background: transparent;
+  color: var(--primary);
+  border-color: var(--primary-border);
+}
+
+.btn--outline:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: transparent;
+}
+
+.btn--ghost:hover:not(:disabled) {
+  background: var(--surface-muted);
   color: var(--text);
 }
 
@@ -71,4 +102,15 @@
 .btn--sm {
   padding: 6px 11px;
   font-size: 12.5px;
+}
+
+.btn--lg {
+  padding: 11px 18px;
+  font-size: 14.5px;
+}
+
+.btn--icon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
 }

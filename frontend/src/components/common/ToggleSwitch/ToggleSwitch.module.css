@@ -1,0 +1,100 @@
+.wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.wrapDisabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-muted);
+  cursor: inherit;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.trackSm {
+  width: 34px;
+  height: 19px;
+}
+
+.track:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.trackChecked {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  display: grid;
+  place-items: center;
+  transform: translateX(0);
+  transition: transform var(--transition-fast);
+}
+
+.trackSm .thumb {
+  width: 13px;
+  height: 13px;
+}
+
+.trackChecked .thumb {
+  transform: translateX(18px);
+}
+
+.trackSm.trackChecked .thumb {
+  transform: translateX(15px);
+}
+
+.labelGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.description {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.stateText {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  min-width: 24px;
+}
+
+.stateTextOn {
+  color: var(--primary);
+}
+
