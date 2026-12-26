@@ -710,67 +710,6 @@ public class HrDataStore
         return ownId.HasValue ? [ownId.Value] : [];
     }
 
-    public PagedEmployeesResult GetEmployeesPaged(
-        string? search = null,
-        int? departmentId = null,
-        EmployeeStatus? status = null,
-        int page = 1,
-        int pageSize = 20)
-    {
-        var builder = Builders<Employee>.Filter;
-        var filters = new List<FilterDefinition<Employee>>();
-
-        if (departmentId.HasValue)
-        {
-            filters.Add(builder.Eq(e => e.DepartmentId, departmentId.Value));
-        }
-
-        if (status.HasValue)
-        {
-            filters.Add(builder.Eq(e => e.Status, status.Value));
-        }
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var pattern = new BsonRegularExpression(
-                System.Text.RegularExpressions.Regex.Escape(search.Trim()),
-                "i");
-
-            filters.Add(builder.Or(
-                builder.Regex(e => e.FirstName, pattern),
-                builder.Regex(e => e.LastName, pattern),
-                builder.Regex(e => e.Email, pattern),
-                builder.Regex(e => e.EmployeeCode, pattern),
-                builder.Regex(e => e.JobTitle, pattern)));
-        }
-
-        var combinedFilter = filters.Count == 0 ? builder.Empty : builder.And(filters);
-        var totalCount = (int)_employees.CountDocuments(combinedFilter);
-        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
-        var clampedPage = Math.Clamp(page, 1, totalPages);
-
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-
-        var items = _employees.Find(combinedFilter)
-            .SortByDescending(e => e.Id)
-            .Skip((clampedPage - 1) * pageSize)
-            .Limit(pageSize)
-            .ToList()
-            .Select(e => MapEmployeeViewModel(e, departments))
-            .ToList();
-
-        return new PagedEmployeesResult
-        {
-            Items = items,
-            TotalCount = totalCount,
-            Page = clampedPage,
-            PageSize = pageSize,
-            TotalPages = totalPages
-        };
-    }
-
     public async Task<int> StreamEmployeesCsvAsync(
         Func<EmployeeViewModel, Task> onRowAsync,
         string? search = null,
@@ -844,40 +783,6 @@ public class HrDataStore
         }
 
         return exportedCount;
-    }
-
-    public List<EmployeeViewModel> GetEmployees(string? search = null, int? departmentId = null, EmployeeStatus? status = null)
-    {
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-
-        IEnumerable<Employee> query = _employees.Find(FilterDefinition<Employee>.Empty)
-            .SortByDescending(e => e.Id)
-            .ToList();
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            query = query.Where(e =>
-                e.FirstName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                e.LastName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                e.Email.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                e.EmployeeCode.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                e.JobTitle.Contains(term, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (departmentId.HasValue)
-        {
-            query = query.Where(e => e.DepartmentId == departmentId.Value);
-        }
-
-        if (status.HasValue)
-        {
-            query = query.Where(e => e.Status == status.Value);
-        }
-
-        return query.Select(e => MapEmployeeViewModel(e, departments)).ToList();
     }
 
     public async Task<EmployeeViewModel?> GetEmployeeByIdAsync(int id, CancellationToken cancellationToken = default)
@@ -1226,77 +1131,6 @@ public class HrDataStore
         }).ToList();
     }
 
-    public List<AttendanceViewModel> GetAttendance(
-        DateOnly? date = null,
-        DateOnly? startDate = null,
-        DateOnly? endDate = null,
-        int? employeeId = null)
-    {
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-        var employees = _employees.Find(FilterDefinition<Employee>.Empty)
-            .ToList()
-            .ToDictionary(e => e.Id);
-
-        IEnumerable<AttendanceRecord> query = _attendance.Find(FilterDefinition<AttendanceRecord>.Empty).ToList();
-
-        if (date.HasValue)
-        {
-            query = query.Where(a => a.Date == date.Value);
-        }
-        if (startDate.HasValue)
-        {
-            query = query.Where(a => a.Date >= startDate.Value);
-        }
-        if (endDate.HasValue)
-        {
-            query = query.Where(a => a.Date <= endDate.Value);
-        }
-        if (employeeId.HasValue)
-        {
-            query = query.Where(a => a.EmployeeId == employeeId.Value);
-        }
-
-        return query
-            .OrderByDescending(a => a.Date)
-            .ThenByDescending(a => a.Id)
-            .Select(a =>
-            {
-                employees.TryGetValue(a.EmployeeId, out var emp);
-                var deptName = emp is not null && departments.TryGetValue(emp.DepartmentId, out var name) ? name : "Unassigned";
-                return new AttendanceViewModel
-                {
-                    Id = a.Id,
-                    EmployeeId = a.EmployeeId,
-                    Date = a.Date,
-                    CheckInTime = a.CheckInTime,
-                    CheckOutTime = a.CheckOutTime,
-                    CheckInUtc = a.CheckInUtc,
-                    CheckOutUtc = a.CheckOutUtc,
-                    Timezone = a.Timezone,
-                    Method = a.Method,
-                    ShiftId = a.ShiftId,
-                    ShiftName = a.ShiftName,
-                    Breaks = a.Breaks ?? [],
-                    TotalBreakMinutes = a.TotalBreakMinutes,
-                    WorkedMinutes = a.WorkedMinutes,
-                    OvertimeMinutes = a.OvertimeMinutes,
-                    IsLate = a.IsLate,
-                    LateByMinutes = a.LateByMinutes,
-                    EarlyDepartureMinutes = a.EarlyDepartureMinutes,
-                    CheckInLocation = a.CheckInLocation,
-                    CheckOutLocation = a.CheckOutLocation,
-                    Status = a.Status,
-                    Notes = a.Notes,
-                    EmployeeName = emp is null ? "Unknown Employee" : $"{emp.FirstName} {emp.LastName}",
-                    EmployeeCode = emp?.EmployeeCode ?? string.Empty,
-                    DepartmentName = deptName
-                };
-            })
-            .ToList();
-    }
-
     public (AttendanceViewModel? Record, string? Error) UpsertAttendance(AttendanceRequest request)
     {
         var emp = _employees.Find(e => e.Id == request.EmployeeId).FirstOrDefault();
@@ -1513,32 +1347,6 @@ public class HrDataStore
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public List<LeaveRequestViewModel> GetLeaveRequests(LeaveStatus? status = null, int? employeeId = null)
-    {
-        var departments = _departments.Find(FilterDefinition<Department>.Empty)
-            .ToList()
-            .ToDictionary(d => d.Id, d => d.Name);
-        var employees = _employees.Find(FilterDefinition<Employee>.Empty)
-            .ToList()
-            .ToDictionary(e => e.Id);
-
-        IEnumerable<LeaveRequest> query = _leaves.Find(FilterDefinition<LeaveRequest>.Empty).ToList();
-        if (status.HasValue)
-        {
-            query = query.Where(l => l.Status == status.Value);
-        }
-        if (employeeId.HasValue)
-        {
-            query = query.Where(l => l.EmployeeId == employeeId.Value);
-        }
-
-        return query
-            .OrderByDescending(l => l.CreatedAtUtc)
-            .ThenByDescending(l => l.Id)
-            .Select(l => MapLeaveViewModel(l, employees, departments))
-            .ToList();
-    }
-
     public (LeaveRequestViewModel? Leave, string? Error) CreateLeaveRequest(CreateLeaveRequest request)
     {
         var emp = _employees.Find(e => e.Id == request.EmployeeId).FirstOrDefault();
@@ -1617,58 +1425,6 @@ public class HrDataStore
             .ToList()
             .ToDictionary(e => e.Id);
         return (MapLeaveViewModel(updated, employees, departments), null);
-    }
-
-    public LeaveRequestViewModel? ReviewLeaveRequest(int id, ReviewLeaveRequest request)
-    {
-        var (leave, _) = ReviewLeaveRequestAtomic(id, request);
-        return leave;
-    }
-
-    public DashboardSummary GetDashboardSummary()
-    {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        var departmentList = _departments.Find(FilterDefinition<Department>.Empty)
-            .SortBy(d => d.Name)
-            .ToList();
-        var employeeList = _employees.Find(FilterDefinition<Employee>.Empty).ToList();
-        var attendanceList = _attendance.Find(FilterDefinition<AttendanceRecord>.Empty).ToList();
-        var leaveList = _leaves.Find(FilterDefinition<LeaveRequest>.Empty).ToList();
-
-        var departments = departmentList.ToDictionary(d => d.Id, d => d.Name);
-        var employeesById = employeeList.ToDictionary(e => e.Id);
-
-        return new DashboardSummary
-        {
-            TotalEmployees = employeeList.Count,
-            ActiveEmployees = employeeList.Count(e => e.Status == EmployeeStatus.Active),
-            TotalDepartments = departmentList.Count,
-            PendingLeaveRequests = leaveList.Count(l => l.Status == LeaveStatus.Pending),
-            TodayPresentCount = attendanceList.Count(a =>
-                a.Date == today &&
-                (a.Status == AttendanceStatus.Present || a.Status == AttendanceStatus.Remote || a.Status == AttendanceStatus.Late)),
-            TotalAnnualPayroll = employeeList.Where(e => e.Status != EmployeeStatus.Inactive).Sum(e => e.Salary),
-            DepartmentBreakdown = departmentList
-                .Select(d => new DepartmentHeadcountItem
-                {
-                    DepartmentId = d.Id,
-                    DepartmentName = d.Name,
-                    Code = d.Code,
-                    EmployeeCount = employeeList.Count(e => e.DepartmentId == d.Id),
-                    AnnualBudget = d.AnnualBudget
-                })
-                .ToList(),
-            RecentLeaveRequests = leaveList
-                .OrderByDescending(l => l.CreatedAtUtc)
-                .Take(5)
-                .Select(l => MapLeaveViewModel(l, employeesById, departments))
-                .ToList(),
-            RecentHires = employeeList
-                .OrderByDescending(e => e.HireDate)
-                .Take(5)
-                .Select(e => MapEmployeeViewModel(e, departments))
-                .ToList()
-        };
     }
 
     public AppUser? FindUserByEmail(string email)
@@ -2059,38 +1815,6 @@ public class HrDataStore
         };
     }
 
-    public PagedAuditLogsResult GetAuditLogs(string? module = null, string? action = null, int? actorUserId = null, int page = 1, int pageSize = 30)
-    {
-        var builder = Builders<AuditLog>.Filter;
-        var filters = new List<FilterDefinition<AuditLog>>();
-
-        if (!string.IsNullOrWhiteSpace(module)) filters.Add(builder.Eq(a => a.Module, module.Trim()));
-        if (!string.IsNullOrWhiteSpace(action)) filters.Add(builder.Eq(a => a.Action, action.Trim()));
-        if (actorUserId.HasValue) filters.Add(builder.Eq(a => a.ActorUserId, actorUserId.Value));
-
-        var combined = filters.Count == 0 ? builder.Empty : builder.And(filters);
-        var totalCount = (int)_auditLogs.CountDocuments(combined);
-        var safeSize = Math.Clamp(pageSize, 1, 100);
-        var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)safeSize));
-        var safePage = Math.Clamp(page, 1, totalPages);
-
-        var items = _auditLogs.Find(combined)
-            .SortByDescending(a => a.TimestampUtc)
-            .ThenByDescending(a => a.Id)
-            .Skip((safePage - 1) * safeSize)
-            .Limit(safeSize)
-            .ToList();
-
-        return new PagedAuditLogsResult
-        {
-            Items = items,
-            TotalCount = totalCount,
-            Page = safePage,
-            PageSize = safeSize,
-            TotalPages = totalPages
-        };
-    }
-
     public CompanySettings GetCompanySettings()
     {
         var settings = _companySettings.Find(s => s.Id == 1).FirstOrDefault();
@@ -2436,34 +2160,6 @@ public class HrDataStore
         };
 
         _designations.InsertMany(seed);
-    }
-
-    public List<DesignationViewModel> GetDesignations(int? departmentId = null)
-    {
-        var filter = departmentId.HasValue
-            ? Builders<Designation>.Filter.Eq(d => d.DepartmentId, departmentId.Value)
-            : FilterDefinition<Designation>.Empty;
-
-        var departments = _departments.Find(FilterDefinition<Department>.Empty).ToList().ToDictionary(d => d.Id, d => d.Name);
-        var employees = _employees.Find(FilterDefinition<Employee>.Empty).ToList();
-
-        return _designations.Find(filter)
-            .SortByDescending(d => d.Level)
-            .ThenBy(d => d.Title)
-            .ToList()
-            .Select(d => new DesignationViewModel
-            {
-                Id = d.Id,
-                Title = d.Title,
-                Code = d.Code,
-                DepartmentId = d.DepartmentId,
-                DepartmentName = d.DepartmentId.HasValue && departments.TryGetValue(d.DepartmentId.Value, out var dn) ? dn : null,
-                Level = d.Level,
-                Description = d.Description,
-                IsActive = d.IsActive,
-                EmployeeCount = employees.Count(e => e.DesignationId == d.Id)
-            })
-            .ToList();
     }
 
     public DesignationViewModel? GetDesignationById(int id)

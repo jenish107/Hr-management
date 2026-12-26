@@ -7,9 +7,9 @@ namespace HrManagement.Backend.Controllers;
 
 public class HomeController(HrDataStore store) : Controller
 {
-    public IActionResult Index()
+    public async Task<IActionResult> Index(CancellationToken cancellationToken = default)
     {
-        var summary = store.GetDashboardSummary();
+        var summary = await store.GetDashboardSummaryAsync(cancellationToken: cancellationToken);
         return View(summary);
     }
 
